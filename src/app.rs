@@ -1313,7 +1313,7 @@ struct EditorOptions {
     #[serde(default = "default_true")]
     drag_notes_with_mouse: bool,
     /// A drag rectangle selects a hold when it crosses the body or tail, not only the head.
-    #[serde(default = "default_true")]
+    #[serde(default)]
     select_holds_by_body: bool,
     /// A click outside a finished region removes the region band. Off leaves the band
     /// in place while the click still clears the highlighted notes.
@@ -3760,7 +3760,7 @@ impl Default for EditorOptions {
             chart_subbeats: true,
             show_measure_counter: false,
             drag_notes_with_mouse: true,
-            select_holds_by_body: true,
+            select_holds_by_body: false,
             clear_region_on_outside_click: false,
             sync_click_moves_receptors: true,
             move_receptors_on_ctrl_click: false,
@@ -4661,7 +4661,7 @@ struct Preferences {
     show_measure_counter: bool,
     #[serde(default = "default_true")]
     drag_notes_with_mouse: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     select_holds_by_body: bool,
     #[serde(default)]
     clear_region_on_outside_click: bool,
@@ -56004,17 +56004,17 @@ mod tests {
     }
 
     #[test]
-    fn select_holds_by_body_defaults_on_and_round_trips() {
-        assert!(EditorOptions::default().select_holds_by_body);
+    fn select_holds_by_body_defaults_off_and_round_trips() {
+        assert!(!EditorOptions::default().select_holds_by_body);
         let missing = EditorApp::parse_preferences(r#"{"Version":1}"#).unwrap();
-        assert!(missing.select_holds_by_body);
-        let disabled = EditorApp::parse_preferences(r#"{"select_holds_by_body":false}"#).unwrap();
-        assert!(!disabled.select_holds_by_body);
+        assert!(!missing.select_holds_by_body);
+        let enabled = EditorApp::parse_preferences(r#"{"select_holds_by_body":true}"#).unwrap();
+        assert!(enabled.select_holds_by_body);
         let mut options = EditorOptions::default();
-        disabled.apply_to(&mut options);
-        assert!(!options.select_holds_by_body);
+        enabled.apply_to(&mut options);
+        assert!(options.select_holds_by_body);
         let stored = super::Preferences::from_options(&options);
-        assert!(!stored.select_holds_by_body);
+        assert!(stored.select_holds_by_body);
     }
 
     #[test]
