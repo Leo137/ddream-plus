@@ -38,11 +38,11 @@ pub fn preferred_noteskin(selections: &BTreeMap<String, String>, game: &str) -> 
         .unwrap_or_else(|| default_noteskin_for_game(game))
 }
 
-/// Built-in noteskin for a game mode. Dance uses Delta, which ships under
-/// CC BY 3.0. The other modes keep Etterna's `default` skin.
+/// Built-in noteskin for a game mode. Dance uses standard-note. The other
+/// modes keep Etterna's `default` skin.
 pub fn default_noteskin_for_game(game: &str) -> String {
     if game.eq_ignore_ascii_case("dance") {
-        "Delta".to_owned()
+        "standard-note".to_owned()
     } else {
         "default".to_owned()
     }
@@ -2242,9 +2242,9 @@ mod tests {
         let mut selections = default_noteskin_selections();
         selections.insert("pump".to_owned(), "delta".to_owned());
         assert_eq!(preferred_noteskin(&selections, "pump"), "delta");
-        assert_eq!(preferred_noteskin(&selections, "dance"), "Delta");
+        assert_eq!(preferred_noteskin(&selections, "dance"), "standard-note");
         assert_eq!(preferred_noteskin(&selections, "beat"), "default");
-        assert_eq!(preferred_noteskin(&BTreeMap::new(), "dance"), "Delta");
+        assert_eq!(preferred_noteskin(&BTreeMap::new(), "dance"), "standard-note");
         assert_eq!(preferred_noteskin(&BTreeMap::new(), "pump"), "default");
     }
 
@@ -2557,7 +2557,7 @@ mod tests {
     }
 
     fn default_skin_hold_metrics() -> HoldLayoutMetrics {
-        // dance/Delta (default dance skin), kb7/default, pump/default, …
+        // dance/Delta, kb7/default, pump/default, …
         HoldLayoutMetrics {
             flip_hold_body_when_reverse: true,
             flip_head_and_tail_when_reverse: true,
@@ -2726,6 +2726,7 @@ mod tests {
         // default skin (Etterna's implicit fallback chain).
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Noteskins");
         let mut skin = EtternaNoteskin::new(vec![root]);
+        skin.set_selections(BTreeMap::from([("dance".to_owned(), "Delta".to_owned())]));
         assert!(skin.prepare("dance-single"));
         assert_eq!(skin.hold_layout.len(), 4);
         assert_eq!(skin.hold_layout_metrics(1), default_skin_hold_metrics());

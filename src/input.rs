@@ -813,6 +813,16 @@ mod tests {
 
     #[test]
     fn default_bindings_do_not_share_chords_across_actions() {
+        // Comment text copy/paste only fire while comment text is highlighted.
+        let shares_by_context = |a: Action, b: Action| {
+            matches!(
+                (a, b),
+                (Action::CopyNotes, Action::CopyCommentText)
+                    | (Action::CopyCommentText, Action::CopyNotes)
+                    | (Action::PasteNotes, Action::PasteCommentText)
+                    | (Action::PasteCommentText, Action::PasteNotes)
+            )
+        };
         let bindings = default_bindings();
         let mut owners: HashMap<&KeyChord, Action> = HashMap::new();
         for (action, chords) in &bindings {
@@ -824,6 +834,9 @@ mod tests {
                     chord.display()
                 );
                 if let Some(other) = owners.insert(chord, *action) {
+                    if shares_by_context(other, *action) {
+                        continue;
+                    }
                     panic!(
                         "{} is bound to both {:?} and {:?}",
                         chord.display(),

@@ -20,6 +20,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Test
+        run: cargo test --locked
+
       - name: Build
         run: cargo build --release --locked --bin ddream-plus
 
@@ -28,7 +31,6 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $name = "ddream-plus-$version-windows-x64"
-          $source = "ddream-plus-$version-source"
           New-Item -ItemType Directory -Force $name | Out-Null
           Copy-Item target/release/ddream-plus.exe $name/
           Copy-Item -Recurse Noteskins $name/Noteskins
@@ -55,25 +57,20 @@ jobs:
           Copy-Item vendor/minacalc/LICENSE "$name/MINACALC-LICENSE.txt"
           Copy-Item Noteskins/LICENSE "$name/Noteskins/LICENSE"
           Compress-Archive -Path $name -DestinationPath "$name.zip" -Force
-          git archive --format=zip --prefix="$source/" -o "$source.zip" HEAD
           echo "PACKAGE_NAME=$name" >> $env:GITHUB_ENV
-          echo "SOURCE_NAME=$source" >> $env:GITHUB_ENV
 
+      # Artifacts are always zipped by GitHub, so upload the folder, not the zip.
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.PACKAGE_NAME }}
-          path: |
-            ${{ env.PACKAGE_NAME }}.zip
-            ${{ env.SOURCE_NAME }}.zip
+          path: ${{ env.PACKAGE_NAME }}/
           if-no-files-found: error
 
       - name: Attach zip to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            ${{ env.PACKAGE_NAME }}.zip
-            ${{ env.SOURCE_NAME }}.zip
+          files: ${{ env.PACKAGE_NAME }}.zip
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

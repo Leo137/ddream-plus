@@ -1129,7 +1129,7 @@ impl EditorStyle {
                 "Classic song progress bar",
                 "Show sidebar",
                 "Drag notes using mouse: enabled",
-                "Appearance style: DDReam Plus",
+                "Appearance style: Monokai Dark",
             ],
             Self::ArrowVortex => &[
                 "Multi level pane",
@@ -1160,7 +1160,7 @@ impl EditorStyle {
                 song_progress_style: SongProgressStyle::Classic,
                 show_sidebar: true,
                 drag_notes_with_mouse: true,
-                appearance: AppearanceColors::default(),
+                appearance: AppearanceColors::monokai(),
             },
             Self::ArrowVortex => EditorStyleSettings {
                 single_pane_mode: false,
@@ -3094,7 +3094,7 @@ impl ProgramAppearance {
         value.button_disabled_text = [109, 82, 93, 255];
         value.button_border = [255, 150, 186, 255];
         value.button_disabled_border = [190, 190, 190, 255];
-        value.scrollbar_thumb = [255, 248, 252, 255];
+        value.scrollbar_thumb = [255, 255, 255, 255];
         value.scrollbar_track = [255, 248, 251, 255];
         value.dialog_group_border = [196, 112, 140, 255];
         value.dialog_button_divider = value.pane_separator;
@@ -3771,7 +3771,7 @@ impl Default for EditorOptions {
             hold_creation_min_press_ms: default_hold_creation_min_press_ms(),
             playlist_end_fade_ms: default_playlist_end_fade_ms(),
             placement_snap_mode: PlacementSnapMode::default(),
-            appearance: AppearanceColors::default(),
+            appearance: AppearanceColors::monokai(),
             hold_split_gap_snap: DEFAULT_HOLD_SPLIT_GAP_SNAP,
             roll_split_gap_snap: DEFAULT_HOLD_SPLIT_GAP_SNAP,
             requantize_bpm_cap: DEFAULT_BPM_CAP,
@@ -3934,9 +3934,14 @@ impl Default for AppearanceColors {
 /// Built-in Monokai Dark theme (`assets/appearance/monokai_dark.json`).
 fn monokai_appearance_colors() -> AppearanceColors {
     const JSON: &str = include_str!("../assets/appearance/monokai_dark.json");
-    EditorApp::parse_appearance(JSON)
-        .expect("embedded monokai_dark.json must parse")
-        .colors
+    static COLORS: std::sync::OnceLock<AppearanceColors> = std::sync::OnceLock::new();
+    COLORS
+        .get_or_init(|| {
+            EditorApp::parse_appearance_unsanitized(JSON, true)
+                .expect("embedded monokai_dark.json must parse")
+                .colors
+        })
+        .clone()
 }
 
 impl AppearanceColors {
@@ -4582,7 +4587,7 @@ impl EditorOptions {
                 .entry((*game).to_owned())
                 .or_insert_with(|| fallback.clone());
             // Older files stored dance placeholders that this build no longer
-            // uses as the default. Keep standard-note when that skin is saved.
+            // uses as the default.
             if name.is_empty()
                 || (*game == "dance"
                     && (name.eq_ignore_ascii_case("default")
@@ -5021,7 +5026,7 @@ struct AppearanceFile {
 
 impl Default for AppearanceFile {
     fn default() -> Self {
-        Self::from_colors(AppearanceColors::default())
+        Self::from_colors(AppearanceColors::monokai())
     }
 }
 
@@ -6596,6 +6601,10 @@ impl HotkeyGroup {
                 Action::ToggleSelectedTypes,
                 Action::Recolorize,
                 Action::RecolorizeSelectedNotes,
+                Action::RetractExtendHolds,
+                Action::GenerateMinesForRegion,
+                Action::GenerateChordstreamForRegion,
+                Action::CreatePatternFromSelectedNotes,
                 Action::PlaceNote1,
                 Action::PlaceNote2,
                 Action::PlaceNote3,
@@ -7488,9 +7497,14 @@ impl EditorApp {
             options.zoom_with_keyboard = false;
         });
 
-        let (player, status_message) = match AudioPlayer::new() {
-            Ok(player) => (Some(player), "Ready".to_owned()),
-            Err(error) => (None, format!("Audio unavailable: {error}")),
+        // Parallel unit tests must not open real output devices.
+        let (player, status_message) = if cfg!(test) {
+            (None, "Ready".to_owned())
+        } else {
+            match AudioPlayer::new() {
+                Ok(player) => (Some(player), "Ready".to_owned()),
+                Err(error) => (None, format!("Audio unavailable: {error}")),
+            }
         };
         let view = Self::load_view_preferences();
         let assets = DdreamAssets::load(&cc.egui_ctx);
@@ -8840,6 +8854,12 @@ impl EditorApp {
     }
 
     fn parse_appearance_for_mode(text: &str, dark_mode: bool) -> Option<AppearanceFile> {
+        Self::parse_appearance_unsanitized(text, dark_mode).map(AppearanceFile::sanitized)
+    }
+
+    /// Sanitizing builds `EditorOptions::default()`, which is itself built from
+    /// the embedded Monokai preset, so that preset is parsed through here.
+    fn parse_appearance_unsanitized(text: &str, dark_mode: bool) -> Option<AppearanceFile> {
         let incoming: serde_json::Value = serde_json::from_str(text).ok()?;
         let mut base = serde_json::to_value(AppearanceColors::default()).ok()?;
         let has_program = incoming.get("program").is_some();
@@ -8868,14 +8888,11 @@ impl EditorApp {
                 ProgramAppearance::light()
             };
         }
-        Some(
-            AppearanceFile {
-                version,
-                dark_mode,
-                colors,
-            }
-            .sanitized(),
-        )
+        Some(AppearanceFile {
+            version,
+            dark_mode,
+            colors,
+        })
     }
 
     /// Load `appearance.json` from the save folder. A missing file is
@@ -16874,12 +16891,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     .press_origin()
                     .is_some_and(|origin| receptor_band.contains(origin))
             });
-        let receptor_drag_started = interactive
+        let press_may_drag_receptor = interactive
             && receptor_drag_allowed
             && self.dragging_pane.is_none()
-            && response.drag_started()
-            && (receptor_hit || press_on_receptor)
-            && !horizontal_drag;
+            && (receptor_hit || press_on_receptor);
+        let receptor_drag_started =
+            press_may_drag_receptor && response.drag_started() && !horizontal_drag;
         if receptor_drag_started {
             self.dragging_receptor = true;
             self.receptor_was_moved = true;
@@ -17126,6 +17143,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             start,
                             span,
                             index,
+                            press_may_drag_receptor,
                         );
                     }
                     if interactive {
@@ -26832,6 +26850,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         start: i64,
         span: i64,
         chart_index: usize,
+        press_may_drag_receptor: bool,
     ) {
         let mut hold = None;
         let (Some(document), Some(track)) = (
@@ -26911,8 +26930,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let hold_heads = Self::hold_head_flags(chart, &hits);
         let by_body = self.editor_options.select_holds_by_body;
         // egui waits for movement or a long hold before a drag starts, so a still press
-        // on empty chart starts the box right away.
+        // on empty chart starts the box right away. A press on the receptor may become
+        // a receptor height drag instead, so it never starts a box.
         let pressed_still = self.chart_selection_origin_sample.is_none()
+            && !press_may_drag_receptor
             && response.is_pointer_button_down_on()
             && response.ctx.input(|input| input.pointer.primary_pressed());
         let mut marquee_start: Option<(Pos2, Pos2)> = None;
@@ -56051,7 +56072,7 @@ mod tests {
         assert_eq!(plus.song_progress_style, SongProgressStyle::Classic);
         assert!(plus.show_sidebar);
         assert!(plus.drag_notes_with_mouse);
-        assert_eq!(plus.appearance, AppearanceColors::default());
+        assert_eq!(plus.appearance, AppearanceColors::monokai());
 
         let arrow_vortex = EditorStyle::ArrowVortex.settings();
         assert!(!arrow_vortex.single_pane_mode);
@@ -56197,7 +56218,7 @@ mod tests {
     }
 
     #[test]
-    fn placing_near_hold_ends_drops_a_too_short_segment() {
+    fn placing_near_hold_ends_keeps_a_too_short_head_as_a_tap() {
         let mut chart = test_chart(BTreeMap::from([
             (
                 0,
@@ -56220,7 +56241,7 @@ mod tests {
         ]));
         let gap = default_hold_split_gap_rows();
         EditorApp::insert_note_kind(&mut chart, 1, 0, 4, NoteKind::Tap, super::SplitGapRows::both(gap), CHART_MIN_ROW);
-        assert_eq!(kind_at(&chart, 0, 0), NoteKind::Empty);
+        assert_eq!(kind_at(&chart, 0, 0), NoteKind::Tap);
         assert_eq!(kind_at(&chart, 1, 0), NoteKind::HoldStart);
         assert_eq!(kind_at(&chart, 48, 0), NoteKind::HoldEnd);
         EditorApp::insert_note_kind(&mut chart, 47, 0, 4, NoteKind::Tap, super::SplitGapRows::both(gap), CHART_MIN_ROW);
@@ -57372,9 +57393,7 @@ mod tests {
         );
         let json = serde_json::to_string_pretty(&defaults).unwrap();
         assert!(json.contains("\"Version\": 1"));
-        assert!(json.contains("\"program\""));
-        assert!(json.contains("\"status_text\""));
-        assert!(json.contains("\"chart_information_fill\""));
+        assert!(!json.contains("\"program\""));
         assert!(!json.contains("hotkeys"));
         assert!(!json.contains("appearance"));
         assert!(!json.contains("window_inner_size"));
@@ -57716,7 +57735,7 @@ mod tests {
                 "pink",
                 super::ProgramAppearance::pink(),
                 [147, 67, 106, 255],
-                [255, 186, 206, 255],
+                [255, 219, 228, 255],
             ),
             (
                 "dark pink",
@@ -58136,6 +58155,19 @@ mod tests {
     }
 
     #[test]
+    fn fresh_installs_start_on_monokai_dark() {
+        let monokai = super::AppearanceColors::monokai();
+        assert_eq!(super::EditorOptions::default().appearance, monokai);
+        assert_eq!(super::AppearanceFile::default().colors, monokai);
+        assert_eq!(super::EditorStyle::DdreamPlus.settings().appearance, monokai);
+        assert_eq!(
+            super::AppearanceFile::from_colors(monokai.clone()).sanitized().colors,
+            monokai,
+            "the embedded preset is already sanitized"
+        );
+    }
+
+    #[test]
     fn program_appearance_named_presets_follow_the_discord_references() {
         let pink = super::ProgramAppearance::pink();
         let sepia = super::ProgramAppearance::sepia();
@@ -58363,7 +58395,7 @@ mod tests {
         );
         assert_eq!(
             monokai_appearance.pane_highlight,
-            super::ProgramFill::solid([120, 220, 232, 255])
+            super::ProgramFill::solid([255, 216, 102, 255])
         );
         assert!(
             EditorApp::relative_luminance(EditorApp::rgba(pink.workspace_background.color()))
@@ -58425,7 +58457,7 @@ mod tests {
     fn appearance_json_stores_every_appearance_setting_with_a_version() {
         let defaults = super::AppearanceFile::default();
         assert_eq!(defaults.version, super::APPEARANCE_VERSION);
-        assert_eq!(defaults.colors, super::AppearanceColors::default());
+        assert_eq!(defaults.colors, super::AppearanceColors::monokai());
         let json = serde_json::to_string_pretty(&defaults).unwrap();
         assert!(json.contains("\"Version\": 1"));
         assert!(json.contains("\"dark_mode\": true"));
@@ -58439,10 +58471,6 @@ mod tests {
         assert!(json.contains("\"show_pane_headers\""));
         assert!(defaults.colors.show_pane_headers);
         assert!(json.contains("\"pane_title\""));
-        assert_eq!(
-            defaults.colors.pane_title,
-            super::PaneTitleAppearance::default()
-        );
         assert_eq!(defaults.colors.pane_button_background[3], 255);
         assert!(json.contains("\"cursor_line_width_percent\""));
         assert!(json.contains("\"classic_progress\""));
@@ -59039,6 +59067,8 @@ mod tests {
         let stored = super::AppearanceFile::from_options(&options).sanitized();
         let json = serde_json::to_string_pretty(&stored).unwrap();
         assert!(json.contains("\"program\""));
+        assert!(json.contains("\"status_text\""));
+        assert!(json.contains("\"chart_information_fill\""));
         assert!(json.contains("\"sidebar_scrollbar_thumb\""));
         assert!(json.contains("\"sidebar_text_hover\""));
         assert!(json.contains("\"dialog_button_divider\""));
@@ -59200,14 +59230,14 @@ mod tests {
         let filled = parsed.sanitized();
         assert_eq!(
             filled.noteskins.get("dance").map(String::as_str),
-            Some("Delta")
+            Some("standard-note")
         );
         let legacy_dance = serde_json::from_str::<EditorOptions>(
             r#"{"noteskins":{"dance":"default","pump":"delta"}}"#,
         )
         .unwrap()
         .sanitized();
-        assert_eq!(legacy_dance.noteskins.get("dance").unwrap(), "Delta");
+        assert_eq!(legacy_dance.noteskins.get("dance").unwrap(), "standard-note");
         assert_eq!(legacy_dance.noteskins.get("pump").unwrap(), "delta");
         assert_eq!(
             filled.noteskins.get("popn").map(String::as_str),
@@ -59626,8 +59656,8 @@ mod tests {
             (
                 "dark",
                 super::ProgramAppearance::dark(),
-                [33, 43, 37, 255],
-                [25, 33, 29, 255],
+                [35, 40, 37, 255],
+                [27, 31, 29, 255],
             ),
             (
                 "light",
@@ -59638,8 +59668,8 @@ mod tests {
             (
                 "pink",
                 super::ProgramAppearance::pink(),
-                [248, 136, 174, 255],
-                [255, 186, 206, 255],
+                [255, 170, 196, 255],
+                [255, 222, 230, 255],
             ),
             (
                 "dark pink",

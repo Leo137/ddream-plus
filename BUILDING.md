@@ -97,7 +97,7 @@ The editor scans, in order:
 $env:ETTERNA_NOTESKINS_DIR = "C:\path\to\Noteskins"
 ```
 
-The default dance skin is `dance/Delta`. Pump and kb7 charts automatically
+The default dance skin is `dance/standard-note`. Pump and kb7 charts automatically
 use their game folder's `default` skin when the selected skin belongs to
 another game.
 

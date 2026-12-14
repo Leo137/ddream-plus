@@ -94,9 +94,9 @@
       255
     ],
     "sidebar_close_text": [
-      159,
-      159,
-      159,
+      184,
+      184,
+      184,
       255
     ],
     "sidebar_close_text_hover": [
@@ -106,9 +106,9 @@
       255
     ],
     "sidebar_close_border": [
-      64,
-      62,
-      65,
+      150,
+      150,
+      150,
       255
     ],
     "sidebar_close_border_hover": [
@@ -221,9 +221,9 @@
       255
     ],
     "scrollbar_thumb": [
-      64,
-      62,
-      65,
+      68,
+      68,
+      68,
       255
     ],
     "scrollbar_track": [
