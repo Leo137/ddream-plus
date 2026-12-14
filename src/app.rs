@@ -1307,7 +1307,7 @@ struct EditorOptions {
     chart_subbeats: bool,
     /// Measure number on each measure line. Hidden while the timing grid is on,
     /// because that grid already uses the same label slot for BPM.
-    #[serde(default)]
+    #[serde(default = "default_true")]
     show_measure_counter: bool,
     /// Click a note and drag it to another column or snap row.
     #[serde(default = "default_true")]
@@ -3758,7 +3758,7 @@ impl Default for EditorOptions {
             hud_log: HudLogOptions::default(),
             dark_mode: true,
             chart_subbeats: true,
-            show_measure_counter: false,
+            show_measure_counter: true,
             drag_notes_with_mouse: true,
             select_holds_by_body: false,
             clear_region_on_outside_click: false,
@@ -4657,7 +4657,7 @@ struct Preferences {
     dark_mode: bool,
     #[serde(default = "default_true")]
     chart_subbeats: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     show_measure_counter: bool,
     #[serde(default = "default_true")]
     drag_notes_with_mouse: bool,
@@ -55547,21 +55547,21 @@ mod tests {
     }
 
     #[test]
-    fn measure_counter_preference_defaults_off_and_round_trips() {
-        assert!(!EditorOptions::default().show_measure_counter);
+    fn measure_counter_preference_defaults_on_and_round_trips() {
+        assert!(EditorOptions::default().show_measure_counter);
         let missing = EditorApp::parse_preferences(r#"{"Version":1}"#).unwrap();
-        assert!(!missing.show_measure_counter);
-        let enabled = EditorApp::parse_preferences(r#"{"show_measure_counter":true}"#).unwrap();
-        assert!(enabled.show_measure_counter);
+        assert!(missing.show_measure_counter);
+        let disabled = EditorApp::parse_preferences(r#"{"show_measure_counter":false}"#).unwrap();
+        assert!(!disabled.show_measure_counter);
         let mut options = EditorOptions::default();
-        enabled.apply_to(&mut options);
-        assert!(options.show_measure_counter);
+        disabled.apply_to(&mut options);
+        assert!(!options.show_measure_counter);
         let stored = super::Preferences::from_options(&options);
-        assert!(stored.show_measure_counter);
+        assert!(!stored.show_measure_counter);
         let json = serde_json::to_string(&stored).unwrap();
-        assert!(json.contains("\"show_measure_counter\":true"));
+        assert!(json.contains("\"show_measure_counter\":false"));
         let round_trip = EditorApp::parse_preferences(&json).unwrap();
-        assert!(round_trip.show_measure_counter);
+        assert!(!round_trip.show_measure_counter);
     }
 
     #[test]
