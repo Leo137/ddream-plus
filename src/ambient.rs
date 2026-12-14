@@ -64,6 +64,26 @@ pub enum AmbientEffect {
     FallingCoins,
     FloatingMusicNotes,
     MagicalSpellCircles,
+    MoonGlow,
+    SunRays,
+    DriftingMist,
+    BokehLights,
+    LightLeaks,
+    DustMotes,
+    CandleFlicker,
+    OceanCaustics,
+    PolarHaze,
+    TwinklingNightSky,
+    SlowComet,
+    NebulaClouds,
+    GlowingThreads,
+    BreathingVignette,
+    FallingAsh,
+    SlowRisingEmbers,
+    RainOnGlass,
+    FloatingLightOrbs,
+    TideGlow,
+    PrismDrift,
 }
 
 pub struct AmbientGroup {
@@ -95,6 +115,26 @@ impl AmbientEffect {
         Self::GlowingParticles,
         Self::AmbientLightPulses,
         Self::FloatingGoldenDust,
+        Self::MoonGlow,
+        Self::SunRays,
+        Self::DriftingMist,
+        Self::BokehLights,
+        Self::LightLeaks,
+        Self::DustMotes,
+        Self::CandleFlicker,
+        Self::OceanCaustics,
+        Self::PolarHaze,
+        Self::TwinklingNightSky,
+        Self::SlowComet,
+        Self::NebulaClouds,
+        Self::GlowingThreads,
+        Self::BreathingVignette,
+        Self::FallingAsh,
+        Self::SlowRisingEmbers,
+        Self::RainOnGlass,
+        Self::FloatingLightOrbs,
+        Self::TideGlow,
+        Self::PrismDrift,
     ];
     pub const FUN: &'static [Self] = &[
         Self::Confetti,
@@ -203,6 +243,26 @@ impl AmbientEffect {
             Self::FallingCoins => "Falling coins",
             Self::FloatingMusicNotes => "Floating music notes",
             Self::MagicalSpellCircles => "Magical spell circles",
+            Self::MoonGlow => "Moon glow",
+            Self::SunRays => "Sun rays",
+            Self::DriftingMist => "Drifting mist",
+            Self::BokehLights => "Bokeh lights",
+            Self::LightLeaks => "Light leaks",
+            Self::DustMotes => "Dust motes",
+            Self::CandleFlicker => "Candle flicker",
+            Self::OceanCaustics => "Ocean caustics",
+            Self::PolarHaze => "Polar haze",
+            Self::TwinklingNightSky => "Twinkling night sky",
+            Self::SlowComet => "Slow comet",
+            Self::NebulaClouds => "Nebula clouds",
+            Self::GlowingThreads => "Glowing threads",
+            Self::BreathingVignette => "Breathing vignette",
+            Self::FallingAsh => "Falling ash",
+            Self::SlowRisingEmbers => "Slow rising embers",
+            Self::RainOnGlass => "Rain on glass",
+            Self::FloatingLightOrbs => "Floating light orbs",
+            Self::TideGlow => "Tide glow",
+            Self::PrismDrift => "Prism drift",
         }
     }
 }
@@ -292,6 +352,26 @@ pub fn paint(painter: &Painter, rect: Rect, effect: AmbientEffect, time: f32, op
         AmbientEffect::FallingCoins => coins(fx),
         AmbientEffect::FloatingMusicNotes => notes(fx),
         AmbientEffect::MagicalSpellCircles => spells(fx),
+        AmbientEffect::MoonGlow => moon_glow(fx),
+        AmbientEffect::SunRays => sun_rays(fx),
+        AmbientEffect::DriftingMist => drifting_mist(fx),
+        AmbientEffect::BokehLights => bokeh_lights(fx),
+        AmbientEffect::LightLeaks => light_leaks(fx),
+        AmbientEffect::DustMotes => dust_motes(fx),
+        AmbientEffect::CandleFlicker => candle_flicker(fx),
+        AmbientEffect::OceanCaustics => ocean_caustics(fx),
+        AmbientEffect::PolarHaze => polar_haze(fx),
+        AmbientEffect::TwinklingNightSky => twinkling_night_sky(fx),
+        AmbientEffect::SlowComet => slow_comet(fx),
+        AmbientEffect::NebulaClouds => nebula_clouds(fx),
+        AmbientEffect::GlowingThreads => glowing_threads(fx),
+        AmbientEffect::BreathingVignette => breathing_vignette(fx),
+        AmbientEffect::FallingAsh => falling_ash(fx),
+        AmbientEffect::SlowRisingEmbers => slow_rising_embers(fx),
+        AmbientEffect::RainOnGlass => rain_on_glass(fx),
+        AmbientEffect::FloatingLightOrbs => floating_light_orbs(fx),
+        AmbientEffect::TideGlow => tide_glow(fx),
+        AmbientEffect::PrismDrift => prism_drift(fx),
     }
 }
 
@@ -1949,6 +2029,401 @@ fn spells(fx: &Fx) {
     }
 }
 
+/// A soft horizontal strip whose top edge follows a slow wave.
+fn wave_band(fx: &Fx, base: f32, amplitude: f32, phase: f32, color: Color32, alpha: f32) {
+    let n = 56u32;
+    let mut m = Mesh::default();
+    for s in 0..=n {
+        let f = s as f32 / n as f32;
+        let x = fx.r.left() + f * fx.w();
+        let wave = (f * 5.0 + fx.t * 0.2 + phase).sin() * amplitude
+            + (f * 11.0 - fx.t * 0.13 + phase).sin() * amplitude * 0.4;
+        let top = fx.r.top() + fx.h() * base + wave;
+        m.colored_vertex(Pos2::new(x, top), CLEAR);
+        m.colored_vertex(Pos2::new(x, fx.r.bottom()), fx.add(color, alpha));
+    }
+    for s in 0..n {
+        let a = s * 2;
+        m.add_triangle(a, a + 1, a + 2);
+        m.add_triangle(a + 1, a + 3, a + 2);
+    }
+    fx.mesh(m);
+}
+
+fn moon_glow(fx: &Fx) {
+    let moon = fx.at(0.78, 0.22);
+    let r = fx.min_side() * 0.07;
+    fx.radial(
+        moon,
+        r * 3.2,
+        r * 3.2,
+        &[
+            (0.0, fx.add(rgb(245, 248, 255), 0.5)),
+            (0.3, fx.add(rgb(205, 218, 245), 0.16)),
+            (1.0, CLEAR),
+        ],
+    );
+    fx.p.circle_filled(moon, r, fx.col(rgb(236, 240, 250), 0.8));
+    fx.p.circle_filled(
+        moon + Vec2::new(-r * 0.3, -r * 0.15),
+        r * 0.18,
+        fx.col(rgb(214, 220, 236), 0.5),
+    );
+    fx.p.circle_filled(
+        moon + Vec2::new(r * 0.25, r * 0.3),
+        r * 0.12,
+        fx.col(rgb(214, 220, 236), 0.45),
+    );
+    for i in 0..4u32 {
+        let p = fx.drift(i + 40, Vec2::new(7.0, 1.0), 8.0, fx.w() * 0.25);
+        let y = fx.r.top() + fx.h() * (0.55 + 0.35 * unit(i, 5));
+        fx.blob(
+            Pos2::new(p.x, y),
+            fx.w() * 0.3,
+            fx.h() * 0.06,
+            fx.col(rgb(190, 205, 230), 0.05),
+        );
+    }
+}
+
+fn sun_rays(fx: &Fx) {
+    let origin = Pos2::new(fx.r.left() - fx.w() * 0.06, fx.r.top() - fx.h() * 0.08);
+    let reach = fx.w().hypot(fx.h()) * 1.2;
+    let warm = rgb(255, 236, 190);
+    fx.glow(origin, fx.min_side() * 0.45, warm, 0.18);
+    for i in 0..8u32 {
+        let sway = (fx.t * 0.1 + i as f32 * 0.7).sin();
+        let angle = 0.12 + i as f32 * 0.105 + sway * 0.03;
+        let half = 0.028 + 0.014 * unit(i, 2);
+        let a = 0.05 + 0.045 * (0.5 + 0.5 * (fx.t * 0.15 + i as f32 * 1.3).sin());
+        let dir = |ang: f32| Vec2::new(ang.cos(), ang.sin());
+        let pts: Vec<Pos2> = (0..=6)
+            .map(|j| {
+                let f = j as f32 / 6.0;
+                origin + dir(angle - half + 2.0 * half * f) * reach
+            })
+            .collect();
+        fx.fan(origin, &pts, fx.add(warm, a), CLEAR);
+    }
+}
+
+fn drifting_mist(fx: &Fx) {
+    for i in 0..6u32 {
+        let speed = 6.0 + 10.0 * unit(i, 1);
+        let p = fx.drift(i, Vec2::new(speed, 0.4), 8.0, fx.w() * 0.3);
+        let y = fx.r.top() + fx.h() * (0.2 + 0.65 * unit(i, 4));
+        fx.blob(
+            Pos2::new(p.x, y),
+            fx.w() * (0.28 + 0.12 * unit(i, 2)),
+            fx.h() * (0.045 + 0.025 * unit(i, 3)),
+            fx.col(rgb(190, 205, 220), 0.1),
+        );
+    }
+}
+
+fn bokeh_lights(fx: &Fx) {
+    let palette = [rgb(255, 190, 120), rgb(90, 200, 190), rgb(210, 130, 190)];
+    for i in 0..fx.count(24.0) {
+        let p = fx.drift(i, Vec2::new(4.0, -3.0), 16.0, 60.0);
+        let r = 12.0 + 33.0 * unit(i, 1);
+        let pulse = 0.7 + 0.3 * fx.twinkle(i, 0.35);
+        let c = pick(&palette, i);
+        fx.glow(p, r, c, 0.14 * pulse);
+        fx.soft_ring(p, r * 0.85, r * 0.14, 1.0, 0.0, TAU, |_| fx.add(c, 0.16 * pulse));
+    }
+}
+
+fn light_leaks(fx: &Fx) {
+    let colors = [rgb(255, 140, 60), rgb(230, 70, 150), rgb(60, 190, 210)];
+    for i in 0..3u32 {
+        let (k, phase) = fx.cycle(i, 10.0);
+        let s = seed(i, k);
+        let fade = (phase * PI).sin();
+        let along = unit(s, 2);
+        let side = unit(s, 3) > 0.5;
+        let c = if unit(s, 1) < 0.5 {
+            fx.at(if side { -0.05 } else { 1.05 }, along)
+        } else {
+            fx.at(along, if side { -0.05 } else { 1.05 })
+        };
+        let slide = (phase - 0.5) * fx.min_side() * 0.25;
+        let center = c + Vec2::new(slide, slide * 0.3);
+        let color = pick(&colors, s);
+        fx.radial(
+            center,
+            fx.w() * 0.45,
+            fx.h() * 0.4,
+            &[
+                (0.0, fx.add(color, 0.14 * fade)),
+                (0.55, fx.add(color, 0.05 * fade)),
+                (1.0, CLEAR),
+            ],
+        );
+    }
+}
+
+fn dust_motes(fx: &Fx) {
+    for i in 0..fx.count(70.0) {
+        let base = fx.drift(i, Vec2::new(3.0 + 4.0 * unit(i, 1), -2.0), 6.0, 12.0);
+        let jitter = Vec2::new(
+            (fx.t * (0.7 + unit(i, 2)) + unit(i, 3) * TAU).sin() * 4.0,
+            (fx.t * (0.5 + unit(i, 4)) + unit(i, 5) * TAU).cos() * 3.0,
+        );
+        let catch = fx.twinkle(i, 0.7).powi(6);
+        let a = 0.22 + 0.2 * unit(i, 6) + 0.35 * catch;
+        fx.p.circle_filled(
+            base + jitter,
+            0.6 + 1.2 * unit(i, 7),
+            fx.col(rgb(230, 232, 236), a),
+        );
+    }
+}
+
+fn candle_flicker(fx: &Fx) {
+    let flick =
+        0.8 + 0.1 * (fx.t * 7.3).sin() + 0.07 * (fx.t * 13.1).sin() + 0.03 * (fx.t * 29.7).sin();
+    let amber = rgb(255, 170, 70);
+    let band = Rect::from_min_max(
+        Pos2::new(fx.r.left(), fx.r.top() + fx.h() * 0.45),
+        fx.r.right_bottom(),
+    );
+    fx.vgrad(band, CLEAR, fx.add(amber, 0.12 * flick));
+    fx.glow(fx.at(0.5, 0.95), fx.min_side() * 0.3, amber, 0.22 * flick);
+}
+
+fn ocean_caustics(fx: &Fx) {
+    let cols = 24u32;
+    let rows = 14u32;
+    let cyan = rgb(160, 230, 255);
+    for y in 0..rows {
+        for x in 0..cols {
+            let u = (x as f32 + 0.5) / cols as f32;
+            let v = (y as f32 + 0.5) / rows as f32;
+            let n = (u * 9.0 + fx.t * 0.35).sin() * (v * 7.0 - fx.t * 0.28).sin()
+                + 0.5 * (u * 15.0 - fx.t * 0.2).sin() * (v * 11.0 + fx.t * 0.18).sin();
+            let peak = ((n - 0.35) / 0.9).clamp(0.0, 1.0);
+            if peak < 0.15 {
+                continue;
+            }
+            let p = fx.at(u, v);
+            let r = fx.min_side() * 0.03;
+            fx.p.circle_filled(p, r * 0.35, fx.add(cyan, 0.2 * peak));
+            if peak > 0.6 {
+                fx.glow(p, r, cyan, 0.18 * peak);
+            }
+        }
+    }
+}
+
+fn polar_haze(fx: &Fx) {
+    for band in 0..3u32 {
+        let b = band as f32;
+        let color = mix(
+            rgb(70, 220, 170),
+            rgb(150, 110, 230),
+            0.5 + 0.5 * (fx.t * 0.05 + b).sin(),
+        );
+        wave_band(fx, 0.62 + 0.06 * b, fx.h() * 0.04, b * 1.7, color, 0.1);
+    }
+}
+
+fn twinkling_night_sky(fx: &Fx) {
+    let drift = fx.t * 0.5;
+    for i in 0..fx.count(160.0) {
+        let x = (unit(i, 1) * fx.w() + drift).rem_euclid(fx.w());
+        let p = Pos2::new(fx.r.left() + x, fx.r.top() + unit(i, 2) * fx.h());
+        let tw = 0.25 + 0.75 * fx.twinkle(i, 1.1);
+        let bright = unit(i, 3) > 0.9;
+        let r = if bright { 1.4 } else { 0.5 + unit(i, 4) * 0.7 };
+        fx.p.circle_filled(p, r, fx.add(rgb(220, 230, 255), 0.7 * tw));
+        if bright {
+            fx.glow(p, 8.0, rgb(180, 200, 255), 0.22 * tw);
+        }
+    }
+}
+
+fn slow_comet(fx: &Fx) {
+    let (k, phase) = fx.cycle(0, 16.0);
+    let s = seed(1, k);
+    let start = fx.at(-0.1, 0.15 + 0.3 * unit(s, 1));
+    let end = fx.at(1.1, 0.35 + 0.35 * unit(s, 2));
+    let ctrl = fx.at(0.45, 0.05 + 0.2 * unit(s, 3));
+    let bez = |t: f32| {
+        let u = 1.0 - t;
+        Pos2::new(
+            u * u * start.x + 2.0 * u * t * ctrl.x + t * t * end.x,
+            u * u * start.y + 2.0 * u * t * ctrl.y + t * t * end.y,
+        )
+    };
+    let fade = (phase * PI).sin().powf(0.5);
+    let tint = rgb(205, 225, 255);
+    for j in 0..24u32 {
+        let back = j as f32 / 24.0;
+        let t = (phase - back * 0.18).max(0.0);
+        let a = (1.0 - back).powi(2) * 0.4 * fade;
+        fx.glow(bez(t), 10.0 * (1.0 - back * 0.6), tint, a);
+    }
+    let head = bez(phase);
+    fx.glow(head, 18.0, tint, 0.6 * fade);
+    fx.p.circle_filled(head, 2.2, fx.add(Color32::WHITE, 0.85 * fade));
+}
+
+fn nebula_clouds(fx: &Fx) {
+    fx.backdrop_stars(60.0);
+    let colors = [rgb(140, 90, 210), rgb(70, 120, 220), rgb(210, 90, 140)];
+    for i in 0..8u32 {
+        let p = fx.wander(i, 0.04);
+        let breathe = 1.0 + 0.12 * (fx.t * 0.2 + unit(i, 2) * TAU).sin();
+        fx.blob(
+            p,
+            fx.w() * (0.18 + 0.1 * unit(i, 3)) * breathe,
+            fx.h() * (0.14 + 0.08 * unit(i, 4)) * breathe,
+            fx.col(pick(&colors, i), 0.09),
+        );
+    }
+}
+
+fn glowing_threads(fx: &Fx) {
+    let n = 24u32;
+    let pts: Vec<Pos2> = (0..n).map(|i| fx.wander(i, 0.08)).collect();
+    let limit = fx.min_side() * 0.12;
+    let tint = rgb(185, 215, 255);
+    for i in 0..pts.len() {
+        for j in (i + 1)..pts.len() {
+            let d = pts[i].distance(pts[j]);
+            if d < limit {
+                let a = (1.0 - d / limit) * 0.22;
+                fx.p.line_segment([pts[i], pts[j]], Stroke::new(1.0_f32, fx.add(tint, a)));
+            }
+        }
+    }
+    for (i, &p) in pts.iter().enumerate() {
+        let tw = 0.6 + 0.4 * fx.twinkle(i as u32, 0.9);
+        fx.glow(p, 8.0, tint, 0.28 * tw);
+        fx.p.circle_filled(p, 1.3, fx.add(Color32::WHITE, 0.6 * tw));
+    }
+}
+
+fn breathing_vignette(fx: &Fx) {
+    let breath = 0.5 + 0.5 * (fx.t * TAU / 6.0).sin();
+    fx.vignette(fx.col(Color32::BLACK, 0.15 + 0.2 * breath));
+    let tint = hsv((0.55 + fx.t * 0.01).fract(), 0.35, 0.7);
+    fx.vignette(fx.col(tint, 0.08));
+}
+
+fn falling_ash(fx: &Fx) {
+    for i in 0..fx.count(80.0) {
+        let depth = 0.5 + 0.5 * unit(i, 1);
+        let p = fx.drift(i, Vec2::new(4.0, 16.0) * depth, 14.0, 16.0);
+        let dark = unit(i, 2) > 0.75;
+        let c = if dark { rgb(90, 90, 95) } else { rgb(170, 170, 175) };
+        let r = (1.0 + 2.0 * unit(i, 3)) * (0.7 + 0.3 * depth) + if dark { 0.6 } else { 0.0 };
+        fx.p.circle_filled(p, r, fx.col(c, 0.28 + 0.15 * depth));
+    }
+}
+
+fn slow_rising_embers(fx: &Fx) {
+    for i in 0..fx.count(35.0) {
+        let p = fx.drift(i, Vec2::new(2.0, -10.0), 12.0, 20.0);
+        let rise = ((fx.r.bottom() - p.y) / fx.h()).clamp(0.0, 1.0);
+        let fade = 1.0 - rise;
+        let flick = 0.6 + 0.4 * fx.twinkle(i, 2.0);
+        let c = mix(rgb(255, 90, 40), rgb(255, 180, 70), unit(i, 2));
+        fx.glow(p, 7.0, c, 0.35 * fade * flick);
+        fx.p.circle_filled(p, 1.2, fx.add(c, 0.7 * fade * flick));
+    }
+}
+
+fn rain_on_glass(fx: &Fx) {
+    for i in 0..fx.count(32.0) {
+        let (k, phase) = fx.cycle(i, 5.0 + 4.0 * unit(i, 1));
+        let s = seed(i, k);
+        let sliding = unit(s, 8) > 0.72 && phase < 0.35;
+        let slide = if sliding { phase / 0.35 } else { 0.0 };
+        let p = fx.at(unit(i, 2), (unit(i, 3) + slide * 0.12).min(0.98));
+        let r = 2.0 + 3.5 * unit(i, 4);
+        if sliding {
+            let tail = Pos2::new(p.x, p.y - slide * fx.h() * 0.1);
+            fx.streak(p, tail, 1.4, fx.col(rgb(210, 230, 245), 0.2));
+        }
+        fx.p.circle_filled(p, r, fx.col(rgb(200, 220, 235), 0.22));
+        fx.p.circle_stroke(p, r, Stroke::new(0.8_f32, fx.col(rgb(230, 240, 250), 0.3)));
+        fx.p.circle_filled(
+            p + Vec2::new(-r * 0.25, -r * 0.3),
+            r * 0.28,
+            fx.col(Color32::WHITE, 0.35),
+        );
+    }
+}
+
+fn floating_light_orbs(fx: &Fx) {
+    for i in 0..7u32 {
+        let phase = unit(i, 1) * TAU;
+        let speed = 0.15 + 0.1 * unit(i, 2);
+        let x = 0.5 + 0.32 * (fx.t * speed + phase).sin();
+        let y = 0.5 + 0.28 * (fx.t * speed * 2.0 + phase).sin();
+        let p = fx.at(x, y);
+        let c = hsv((unit(i, 3) + fx.t * 0.02).fract(), 0.4, 1.0);
+        let r = 20.0 + 20.0 * unit(i, 4);
+        fx.glow(p, r * 2.2, c, 0.22);
+        fx.glow(p, r * 0.45, mix(c, Color32::WHITE, 0.6), 0.55);
+    }
+}
+
+fn tide_glow(fx: &Fx) {
+    let swell = 0.5 + 0.5 * (fx.t * TAU / 10.0).sin();
+    wave_band(
+        fx,
+        0.82 - 0.08 * swell,
+        fx.h() * 0.03,
+        0.0,
+        rgb(60, 190, 180),
+        0.16 + 0.08 * swell,
+    );
+}
+
+fn prism_drift(fx: &Fx) {
+    let spectrum = [
+        rgb(255, 80, 80),
+        rgb(255, 180, 60),
+        rgb(80, 220, 120),
+        rgb(70, 140, 255),
+        rgb(180, 90, 230),
+    ];
+    let color_at = |u: f32| {
+        let idx = u.clamp(0.0, 1.0) * (spectrum.len() - 1) as f32;
+        let i0 = idx.floor() as usize;
+        let i1 = (i0 + 1).min(spectrum.len() - 1);
+        mix(spectrum[i0], spectrum[i1], idx - i0 as f32)
+    };
+    for band in 0..4u32 {
+        let travel = (fx.t * (0.03 + 0.01 * band as f32) + unit(band, 1))
+            .rem_euclid(1.4)
+            - 0.2;
+        let shift = 0.18;
+        for layer in 0..3u32 {
+            let spread = 0.04 + layer as f32 * 0.025;
+            let a = 0.08 / (layer as f32 + 1.0);
+            let left = travel - spread;
+            let right = travel + spread;
+            fx.quad(
+                [
+                    fx.at(left + shift, 0.0),
+                    fx.at(right + shift, 0.0),
+                    fx.at(right, 1.0),
+                    fx.at(left, 1.0),
+                ],
+                [
+                    fx.add(color_at(0.0), a),
+                    fx.add(color_at(1.0), a),
+                    fx.add(color_at(1.0), a),
+                    fx.add(color_at(0.0), a),
+                ],
+            );
+        }
+    }
+}
+
 fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
@@ -2043,7 +2518,7 @@ mod tests {
                 assert_ne!(effect.label(), "None");
             }
         }
-        assert_eq!(seen.len(), 50);
+        assert_eq!(seen.len(), 70);
         assert_eq!(AmbientEffect::None.label(), "None");
     }
 
