@@ -2029,225 +2029,364 @@ fn spells(fx: &Fx) {
     }
 }
 
-/// A soft horizontal strip whose top edge follows a slow wave.
+/// Height of a slow two-octave wave at `f` across the rect.
+fn wave_top(fx: &Fx, f: f32, base: f32, amplitude: f32, phase: f32) -> f32 {
+    fx.r.top()
+        + fx.h() * base
+        + (f * 5.0 + fx.t * 0.2 + phase).sin() * amplitude
+        + (f * 11.0 - fx.t * 0.13 + phase).sin() * amplitude * 0.4
+}
+
+/// A glowing horizontal band whose crest follows a slow wave and fades toward the bottom.
 fn wave_band(fx: &Fx, base: f32, amplitude: f32, phase: f32, color: Color32, alpha: f32) {
-    let n = 56u32;
+    let n = 64u32;
+    let glow_depth = fx.h() * 0.09;
     let mut m = Mesh::default();
     for s in 0..=n {
         let f = s as f32 / n as f32;
         let x = fx.r.left() + f * fx.w();
-        let wave = (f * 5.0 + fx.t * 0.2 + phase).sin() * amplitude
-            + (f * 11.0 - fx.t * 0.13 + phase).sin() * amplitude * 0.4;
-        let top = fx.r.top() + fx.h() * base + wave;
-        m.colored_vertex(Pos2::new(x, top), CLEAR);
-        m.colored_vertex(Pos2::new(x, fx.r.bottom()), fx.add(color, alpha));
+        let top = wave_top(fx, f, base, amplitude, phase);
+        m.colored_vertex(Pos2::new(x, top - glow_depth * 0.3), CLEAR);
+        m.colored_vertex(Pos2::new(x, top + glow_depth * 0.2), fx.add(color, alpha));
+        m.colored_vertex(Pos2::new(x, fx.r.bottom()), fx.add(color, alpha * 0.3));
     }
     for s in 0..n {
-        let a = s * 2;
-        m.add_triangle(a, a + 1, a + 2);
-        m.add_triangle(a + 1, a + 3, a + 2);
+        let a = s * 3;
+        let b = a + 3;
+        m.add_triangle(a, a + 1, b);
+        m.add_triangle(a + 1, b + 1, b);
+        m.add_triangle(a + 1, a + 2, b + 1);
+        m.add_triangle(a + 2, b + 2, b + 1);
     }
     fx.mesh(m);
 }
 
 fn moon_glow(fx: &Fx) {
-    let moon = fx.at(0.78, 0.22);
-    let r = fx.min_side() * 0.07;
+    fx.backdrop_stars(70.0);
+    let moon = fx.at(0.76, 0.24);
+    let r = fx.min_side() * 0.075;
+    fx.glow(moon, r * 8.0, rgb(110, 140, 220), 0.16);
+    fx.glow(moon, r * 3.2, rgb(225, 232, 255), 0.32);
+    fx.soft_ring(moon, r * 4.4, r * 1.1, 1.0, 0.0, TAU, |_| fx.add(rgb(170, 190, 240), 0.07));
     fx.radial(
         moon,
-        r * 3.2,
-        r * 3.2,
+        r,
+        r,
         &[
-            (0.0, fx.add(rgb(245, 248, 255), 0.5)),
-            (0.3, fx.add(rgb(205, 218, 245), 0.16)),
-            (1.0, CLEAR),
+            (0.0, fx.col(rgb(252, 252, 255), 0.96)),
+            (0.7, fx.col(rgb(234, 238, 250), 0.94)),
+            (1.0, fx.col(rgb(200, 208, 232), 0.9)),
         ],
     );
-    fx.p.circle_filled(moon, r, fx.col(rgb(236, 240, 250), 0.8));
-    fx.p.circle_filled(
-        moon + Vec2::new(-r * 0.3, -r * 0.15),
-        r * 0.18,
-        fx.col(rgb(214, 220, 236), 0.5),
-    );
-    fx.p.circle_filled(
-        moon + Vec2::new(r * 0.25, r * 0.3),
-        r * 0.12,
-        fx.col(rgb(214, 220, 236), 0.45),
-    );
-    for i in 0..4u32 {
-        let p = fx.drift(i + 40, Vec2::new(7.0, 1.0), 8.0, fx.w() * 0.25);
-        let y = fx.r.top() + fx.h() * (0.55 + 0.35 * unit(i, 5));
-        fx.blob(
-            Pos2::new(p.x, y),
-            fx.w() * 0.3,
-            fx.h() * 0.06,
-            fx.col(rgb(190, 205, 230), 0.05),
-        );
+    for (dx, dy, s) in [(-0.3, -0.2, 0.3), (0.22, 0.25, 0.24), (0.32, -0.3, 0.15), (-0.12, 0.38, 0.13)] {
+        fx.blob(moon + Vec2::new(dx, dy) * r, r * s, r * s, fx.col(rgb(165, 174, 205), 0.5));
+    }
+    for i in 0..5u32 {
+        let depth = 0.5 + 0.5 * unit(i, 1);
+        let p = fx.drift(i + 40, Vec2::new(6.0 * depth, 0.0), 0.0, fx.w() * 0.3);
+        let base = Pos2::new(p.x, fx.r.top() + fx.h() * (0.16 + 0.62 * unit(i, 5)));
+        let lit = (1.0 - base.distance(moon) / (fx.w() * 0.6)).clamp(0.0, 1.0);
+        let tint = mix(rgb(70, 76, 110), rgb(200, 210, 240), lit);
+        for j in 0..5u32 {
+            let k = i * 7 + j;
+            let off = Vec2::new(
+                (unit(k, 2) - 0.5) * fx.w() * 0.22,
+                (unit(k, 3) - 0.5) * fx.h() * 0.05,
+            );
+            let rx = fx.w() * (0.07 + 0.06 * unit(k, 4)) * depth;
+            fx.blob(base + off, rx, rx * 0.35, fx.col(tint, 0.14 + 0.12 * lit));
+        }
     }
 }
 
 fn sun_rays(fx: &Fx) {
-    let origin = Pos2::new(fx.r.left() - fx.w() * 0.06, fx.r.top() - fx.h() * 0.08);
-    let reach = fx.w().hypot(fx.h()) * 1.2;
-    let warm = rgb(255, 236, 190);
-    fx.glow(origin, fx.min_side() * 0.45, warm, 0.18);
-    for i in 0..8u32 {
-        let sway = (fx.t * 0.1 + i as f32 * 0.7).sin();
-        let angle = 0.12 + i as f32 * 0.105 + sway * 0.03;
-        let half = 0.028 + 0.014 * unit(i, 2);
-        let a = 0.05 + 0.045 * (0.5 + 0.5 * (fx.t * 0.15 + i as f32 * 1.3).sin());
-        let dir = |ang: f32| Vec2::new(ang.cos(), ang.sin());
-        let pts: Vec<Pos2> = (0..=6)
-            .map(|j| {
-                let f = j as f32 / 6.0;
-                origin + dir(angle - half + 2.0 * half * f) * reach
-            })
-            .collect();
-        fx.fan(origin, &pts, fx.add(warm, a), CLEAR);
+    let src = fx.at(0.18, -0.12);
+    let warm = rgb(255, 222, 160);
+    fx.glow(src, fx.min_side() * 0.8, rgb(255, 180, 100), 0.2);
+    fx.glow(src, fx.min_side() * 0.3, rgb(255, 245, 220), 0.4);
+    let len = fx.w().hypot(fx.h()) * 1.1;
+    let dir = |angle: f32| Vec2::new(angle.cos(), angle.sin());
+    let rays = 11u32;
+    for i in 0..rays {
+        let angle = 0.25
+            + 1.5 * (i as f32 + unit(i, 1) * 0.6) / rays as f32
+            + (fx.t * 0.05 + unit(i, 2) * TAU).sin() * 0.025;
+        let spread = 0.02 + 0.035 * unit(i, 3);
+        let shimmer = 0.5 + 0.5 * (fx.t * (0.2 + 0.2 * unit(i, 4)) + unit(i, 5) * TAU).sin();
+        let a = (0.05 + 0.09 * shimmer) * (0.6 + 0.4 * unit(i, 6));
+        let l = len * (0.7 + 0.3 * unit(i, 7));
+        for (widen, alpha) in [(1.8, a * 0.35), (1.0, a)] {
+            let s = spread * widen;
+            fx.quad(
+                [
+                    src + dir(angle - s) * 10.0,
+                    src + dir(angle + s) * 10.0,
+                    src + dir(angle + s) * l,
+                    src + dir(angle - s) * l,
+                ],
+                [fx.add(warm, alpha), fx.add(warm, alpha), CLEAR, CLEAR],
+            );
+        }
+    }
+    for i in 0..fx.count(50.0) {
+        let p = fx.drift(i, Vec2::new(4.0, 5.0), 14.0, 10.0);
+        let tw = fx.twinkle(i, 0.9).powi(3);
+        fx.glow(p, 5.0, warm, 0.18 + 0.3 * tw);
+        fx.p.circle_filled(p, 0.9, fx.add(rgb(255, 250, 235), 0.5 + 0.5 * tw));
     }
 }
 
 fn drifting_mist(fx: &Fx) {
-    for i in 0..6u32 {
-        let speed = 6.0 + 10.0 * unit(i, 1);
-        let p = fx.drift(i, Vec2::new(speed, 0.4), 8.0, fx.w() * 0.3);
-        let y = fx.r.top() + fx.h() * (0.2 + 0.65 * unit(i, 4));
-        fx.blob(
-            Pos2::new(p.x, y),
-            fx.w() * (0.28 + 0.12 * unit(i, 2)),
-            fx.h() * (0.045 + 0.025 * unit(i, 3)),
-            fx.col(rgb(190, 205, 220), 0.1),
-        );
+    let haze = Rect::from_min_max(fx.at(0.0, 0.55), fx.r.right_bottom());
+    fx.vgrad(haze, CLEAR, fx.col(rgb(150, 165, 200), 0.08));
+    for layer in 0..3u32 {
+        let l = layer as f32;
+        let tint = mix(rgb(120, 135, 175), rgb(215, 222, 240), l / 2.0);
+        for bank in 0..4u32 {
+            let id = layer * 10 + bank;
+            let p = fx.drift(id, Vec2::new(5.0 + 7.0 * l, 0.0), 0.0, fx.w() * 0.35);
+            let y = fx.r.top()
+                + fx.h() * (0.35 + 0.18 * l + 0.12 * unit(id, 4))
+                + (fx.t * 0.2 + unit(id, 5) * TAU).sin() * fx.h() * 0.01;
+            for puff in 0..7u32 {
+                let k = id * 13 + puff;
+                let off = Vec2::new(
+                    (puff as f32 / 6.0 - 0.5) * fx.w() * 0.38 + (unit(k, 1) - 0.5) * 30.0,
+                    (unit(k, 2) - 0.5) * fx.h() * 0.05,
+                );
+                let swell = 1.0 + 0.15 * (fx.t * 0.3 + unit(k, 3) * TAU).sin();
+                let rx = fx.w() * (0.06 + 0.05 * unit(k, 4)) * swell;
+                fx.blob(Pos2::new(p.x, y) + off, rx, rx * 0.45, fx.col(tint, 0.045 + 0.02 * l));
+            }
+        }
     }
 }
 
 fn bokeh_lights(fx: &Fx) {
-    let palette = [rgb(255, 190, 120), rgb(90, 200, 190), rgb(210, 130, 190)];
-    for i in 0..fx.count(24.0) {
-        let p = fx.drift(i, Vec2::new(4.0, -3.0), 16.0, 60.0);
-        let r = 12.0 + 33.0 * unit(i, 1);
-        let pulse = 0.7 + 0.3 * fx.twinkle(i, 0.35);
+    let palette = [
+        rgb(255, 176, 92),
+        rgb(255, 120, 150),
+        rgb(110, 210, 255),
+        rgb(190, 140, 255),
+        rgb(255, 220, 140),
+        rgb(120, 240, 200),
+    ];
+    for i in 0..fx.count(30.0) {
+        let depth = unit(i, 1);
+        let p = fx.drift(i, Vec2::new(5.0 + 6.0 * depth, -2.0 - 3.0 * depth), 14.0, 80.0);
+        let r = 10.0 + 38.0 * (1.0 - depth).powf(1.5) + 6.0 * unit(i, 5);
+        let pulse = 0.65 + 0.35 * fx.twinkle(i, 0.3);
         let c = pick(&palette, i);
-        fx.glow(p, r, c, 0.14 * pulse);
-        fx.soft_ring(p, r * 0.85, r * 0.14, 1.0, 0.0, TAU, |_| fx.add(c, 0.16 * pulse));
-    }
-}
-
-fn light_leaks(fx: &Fx) {
-    let colors = [rgb(255, 140, 60), rgb(230, 70, 150), rgb(60, 190, 210)];
-    for i in 0..3u32 {
-        let (k, phase) = fx.cycle(i, 10.0);
-        let s = seed(i, k);
-        let fade = (phase * PI).sin();
-        let along = unit(s, 2);
-        let side = unit(s, 3) > 0.5;
-        let c = if unit(s, 1) < 0.5 {
-            fx.at(if side { -0.05 } else { 1.05 }, along)
-        } else {
-            fx.at(along, if side { -0.05 } else { 1.05 })
-        };
-        let slide = (phase - 0.5) * fx.min_side() * 0.25;
-        let center = c + Vec2::new(slide, slide * 0.3);
-        let color = pick(&colors, s);
+        let a = (0.18 + 0.2 * depth) * pulse;
+        fx.glow(p, r * 1.8, c, a * 0.25);
         fx.radial(
-            center,
-            fx.w() * 0.45,
-            fx.h() * 0.4,
+            p,
+            r,
+            r,
             &[
-                (0.0, fx.add(color, 0.14 * fade)),
-                (0.55, fx.add(color, 0.05 * fade)),
+                (0.0, fx.add(c, a * 0.55)),
+                (0.75, fx.add(c, a * 0.7)),
+                (0.92, fx.add(mix(c, Color32::WHITE, 0.3), a)),
                 (1.0, CLEAR),
             ],
         );
     }
 }
 
+fn light_leaks(fx: &Fx) {
+    let colors = [rgb(255, 120, 40), rgb(255, 70, 110), rgb(255, 180, 70)];
+    let corners = [(-0.05, -0.05), (1.05, -0.05), (-0.05, 1.05), (1.05, 1.05)];
+    for i in 0..3u32 {
+        let (k, phase) = fx.cycle(i, 11.0 + 3.0 * unit(i, 9));
+        let s = seed(i, k);
+        let fade = (phase * PI).sin().powf(0.5);
+        let (cx, cy) = corners[(s % 4) as usize];
+        let slide = (phase - 0.5) * 0.3;
+        let along = if unit(s, 2) > 0.5 { (slide, 0.0) } else { (0.0, slide) };
+        let center = fx.at(cx + along.0, cy + along.1);
+        let color = pick(&colors, s);
+        fx.radial(
+            center,
+            fx.w() * 0.55,
+            fx.h() * 0.6,
+            &[
+                (0.0, fx.add(mix(color, Color32::WHITE, 0.4), 0.55 * fade)),
+                (0.35, fx.add(color, 0.28 * fade)),
+                (1.0, CLEAR),
+            ],
+        );
+        let hot = center + (fx.r.center() - center) * 0.25;
+        fx.glow(hot, fx.min_side() * 0.25, rgb(255, 230, 190), 0.2 * fade);
+    }
+}
+
 fn dust_motes(fx: &Fx) {
-    for i in 0..fx.count(70.0) {
+    let warm = rgb(255, 236, 200);
+    let left_top = 0.6 + 0.04 * (fx.t * 0.07).sin();
+    let edges = |v: f32, widen: f32| {
+        let left = left_top - 0.35 * v - 0.04 * widen;
+        let right = left_top + 0.16 - 0.17 * v + 0.04 * widen;
+        (left, right)
+    };
+    for (widen, a) in [(2.0, 0.04), (1.0, 0.06), (0.0, 0.08)] {
+        let (tl, tr) = edges(0.0, widen);
+        let (bl, br) = edges(1.0, widen);
+        fx.quad(
+            [fx.at(tl, 0.0), fx.at(tr, 0.0), fx.at(br, 1.0), fx.at(bl, 1.0)],
+            [fx.add(warm, a), fx.add(warm, a), fx.add(warm, a * 0.2), fx.add(warm, a * 0.2)],
+        );
+    }
+    for i in 0..fx.count(90.0) {
         let base = fx.drift(i, Vec2::new(3.0 + 4.0 * unit(i, 1), -2.0), 6.0, 12.0);
-        let jitter = Vec2::new(
-            (fx.t * (0.7 + unit(i, 2)) + unit(i, 3) * TAU).sin() * 4.0,
-            (fx.t * (0.5 + unit(i, 4)) + unit(i, 5) * TAU).cos() * 3.0,
-        );
-        let catch = fx.twinkle(i, 0.7).powi(6);
-        let a = 0.22 + 0.2 * unit(i, 6) + 0.35 * catch;
-        fx.p.circle_filled(
-            base + jitter,
-            0.6 + 1.2 * unit(i, 7),
-            fx.col(rgb(230, 232, 236), a),
-        );
+        let p = base
+            + Vec2::new(
+                (fx.t * (0.7 + unit(i, 2)) + unit(i, 3) * TAU).sin() * 4.0,
+                (fx.t * (0.5 + unit(i, 4)) + unit(i, 5) * TAU).cos() * 3.0,
+            );
+        let u = (p.x - fx.r.left()) / fx.w();
+        let v = (p.y - fx.r.top()) / fx.h();
+        let (left, right) = edges(v, 0.5);
+        let inside = ((u - left).min(right - u) / 0.04).clamp(0.0, 1.0);
+        let catch = fx.twinkle(i, 0.7).powi(4);
+        let a = 0.12 + inside * (0.45 + 0.4 * catch);
+        fx.p.circle_filled(p, 0.6 + 1.1 * unit(i, 7), fx.add(warm, a));
+        if inside > 0.0 {
+            fx.glow(p, 5.0, warm, 0.25 * inside * (0.4 + 0.6 * catch));
+        }
     }
 }
 
 fn candle_flicker(fx: &Fx) {
-    let flick =
-        0.8 + 0.1 * (fx.t * 7.3).sin() + 0.07 * (fx.t * 13.1).sin() + 0.03 * (fx.t * 29.7).sin();
-    let amber = rgb(255, 170, 70);
-    let band = Rect::from_min_max(
-        Pos2::new(fx.r.left(), fx.r.top() + fx.h() * 0.45),
-        fx.r.right_bottom(),
-    );
-    fx.vgrad(band, CLEAR, fx.add(amber, 0.12 * flick));
-    fx.glow(fx.at(0.5, 0.95), fx.min_side() * 0.3, amber, 0.22 * flick);
+    let amber = rgb(255, 160, 60);
+    let flick = |i: u32| {
+        let t = fx.t + unit(i, 1) * 50.0;
+        0.78 + 0.12 * (t * 7.3).sin() + 0.07 * (t * 13.1 + 1.0).sin() + 0.03 * (t * 29.7).sin()
+    };
+    fx.vignette(fx.col(rgb(20, 8, 0), 0.35));
+    let band = Rect::from_min_max(fx.at(0.0, 0.35), fx.r.right_bottom());
+    fx.vgrad(band, CLEAR, fx.add(amber, 0.14 * flick(99)));
+    for i in 0..6u32 {
+        let x = 0.1 + 0.8 * (i as f32 + 0.5 * unit(i, 2)) / 6.0;
+        let depth = 0.45 + 0.55 * unit(i, 3);
+        let f = flick(i);
+        let sway = (fx.t * (1.5 + unit(i, 4)) + unit(i, 5) * TAU).sin() * 1.5 * depth;
+        let p = fx.at(x, 0.74 + 0.14 * depth) + Vec2::new(sway, 0.0);
+        let s = fx.min_side() * 0.05 * depth;
+        fx.glow(p, s * 9.0, amber, 0.24 * f);
+        fx.glow(p, s * 2.6, rgb(255, 200, 120), 0.5 * f);
+        fx.p.rect_filled(
+            Rect::from_min_max(p + Vec2::new(-s * 0.28, s * 0.55), p + Vec2::new(s * 0.28, s * 3.0)),
+            s * 0.08,
+            fx.col(rgb(245, 225, 195), 0.55),
+        );
+        let height = s * (1.3 + 0.2 * f);
+        let flame: Vec<Pos2> = (0..20)
+            .map(|j| {
+                let th = j as f32 / 20.0 * TAU;
+                let width = 0.35 + 0.65 * (1.0 - th.cos()) * 0.5;
+                let y = if th.cos() > 0.0 { -th.cos() * height } else { -th.cos() * s * 0.4 };
+                p + Vec2::new(th.sin() * s * 0.42 * width + sway * 0.3 * (1.0 - th.cos()), y)
+            })
+            .collect();
+        fx.fan(p, &flame, fx.add(rgb(255, 250, 225), 0.95 * f), fx.add(rgb(255, 150, 50), 0.4 * f));
+    }
 }
 
 fn ocean_caustics(fx: &Fx) {
-    let cols = 24u32;
-    let rows = 14u32;
-    let cyan = rgb(160, 230, 255);
-    for y in 0..rows {
-        for x in 0..cols {
-            let u = (x as f32 + 0.5) / cols as f32;
-            let v = (y as f32 + 0.5) / rows as f32;
-            let n = (u * 9.0 + fx.t * 0.35).sin() * (v * 7.0 - fx.t * 0.28).sin()
-                + 0.5 * (u * 15.0 - fx.t * 0.2).sin() * (v * 11.0 + fx.t * 0.18).sin();
-            let peak = ((n - 0.35) / 0.9).clamp(0.0, 1.0);
-            if peak < 0.15 {
-                continue;
-            }
-            let p = fx.at(u, v);
-            let r = fx.min_side() * 0.03;
-            fx.p.circle_filled(p, r * 0.35, fx.add(cyan, 0.2 * peak));
-            if peak > 0.6 {
-                fx.glow(p, r, cyan, 0.18 * peak);
-            }
+    let teal = rgb(110, 225, 255);
+    fx.vgrad(fx.r, fx.add(rgb(40, 140, 190), 0.12), CLEAR);
+    let reach = fx.w().hypot(fx.h());
+    let center = fx.r.center();
+    for family in 0..2u32 {
+        let angle = if family == 0 { 0.5_f32 } else { -0.6_f32 };
+        let along = Vec2::new(angle.cos(), angle.sin());
+        let across = Vec2::new(-along.y, along.x);
+        let lines = 12u32;
+        for l in 0..lines {
+            let lf = l as f32;
+            let offset = (lf / (lines - 1) as f32 - 0.5) * reach * 1.1;
+            let pts: Vec<Pos2> = (0..=40)
+                .map(|s| {
+                    let u = (s as f32 / 40.0 - 0.5) * reach * 1.2;
+                    let warp = (u * 0.018 + fx.t * 0.6 + lf * 1.7 + family as f32).sin() * 14.0
+                        + (u * 0.041 - fx.t * 0.45 + lf).sin() * 7.0;
+                    center + along * u + across * (offset + warp)
+                })
+                .collect();
+            let a = 0.12 + 0.08 * (fx.t * 0.5 + lf * 0.9).sin();
+            fx.glow_line(&pts, 1.2, teal, a);
         }
     }
 }
 
 fn polar_haze(fx: &Fx) {
-    for band in 0..3u32 {
-        let b = band as f32;
-        let color = mix(
-            rgb(70, 220, 170),
-            rgb(150, 110, 230),
-            0.5 + 0.5 * (fx.t * 0.05 + b).sin(),
-        );
-        wave_band(fx, 0.62 + 0.06 * b, fx.h() * 0.04, b * 1.7, color, 0.1);
+    fx.backdrop_stars(50.0);
+    let sky = Rect::from_min_max(fx.at(0.0, 0.4), fx.r.right_bottom());
+    fx.vgrad(sky, CLEAR, fx.add(rgb(120, 70, 170), 0.18));
+    let shift = 0.5 + 0.5 * (fx.t * 0.05).sin();
+    let layers = [
+        (0.58, rgb(90, 200, 190)),
+        (0.68, rgb(130, 120, 230)),
+        (0.78, rgb(230, 120, 180)),
+    ];
+    for (n, &(base, c)) in layers.iter().enumerate() {
+        let color = mix(c, rgb(90, 220, 170), shift * 0.3);
+        wave_band(fx, base, fx.h() * 0.035, n as f32 * 1.7, color, 0.16);
+    }
+    for i in 0..6u32 {
+        let p = fx.drift(i + 70, Vec2::new(8.0, 0.0), 0.0, fx.w() * 0.3);
+        let y = fx.r.top() + fx.h() * (0.62 + 0.25 * unit(i, 3));
+        fx.blob(Pos2::new(p.x, y), fx.w() * 0.25, fx.h() * 0.04, fx.col(rgb(220, 200, 240), 0.06));
     }
 }
 
 fn twinkling_night_sky(fx: &Fx) {
     let drift = fx.t * 0.5;
-    for i in 0..fx.count(160.0) {
-        let x = (unit(i, 1) * fx.w() + drift).rem_euclid(fx.w());
-        let p = Pos2::new(fx.r.left() + x, fx.r.top() + unit(i, 2) * fx.h());
+    let wrap = |x: f32| fx.r.left() + (x - fx.r.left() + drift).rem_euclid(fx.w());
+    let start = fx.at(-0.1, 0.9);
+    let end = fx.at(1.1, 0.05);
+    let along = end - start;
+    let across = Vec2::new(-along.y, along.x).normalized();
+    for i in 0..12u32 {
+        let f = (i as f32 + 0.5) / 12.0;
+        let p = start + along * f + across * (unit(i, 1) - 0.5) * fx.h() * 0.12;
+        fx.blob(
+            Pos2::new(wrap(p.x), p.y),
+            fx.w() * 0.14,
+            fx.h() * 0.1,
+            fx.col(rgb(130, 120, 200), 0.07),
+        );
+    }
+    for i in 0..fx.count(260.0) {
+        let f = unit(i + 500, 1);
+        let spread = (unit(i + 500, 2) - 0.5).powi(3) * 4.0;
+        let p = start + along * f + across * spread * fx.h() * 0.12;
+        fx.p.circle_filled(
+            Pos2::new(wrap(p.x), p.y),
+            0.5 + 0.4 * unit(i + 500, 3),
+            fx.add(rgb(215, 220, 255), 0.35 + 0.3 * fx.twinkle(i + 500, 1.3)),
+        );
+    }
+    let palette = [rgb(200, 215, 255), rgb(255, 235, 210), rgb(255, 210, 190), rgb(220, 230, 255)];
+    for i in 0..fx.count(140.0) {
+        let p = Pos2::new(wrap(fx.at(unit(i, 1), 0.0).x), fx.r.top() + unit(i, 2) * fx.h());
         let tw = 0.25 + 0.75 * fx.twinkle(i, 1.1);
-        let bright = unit(i, 3) > 0.9;
-        let r = if bright { 1.4 } else { 0.5 + unit(i, 4) * 0.7 };
-        fx.p.circle_filled(p, r, fx.add(rgb(220, 230, 255), 0.7 * tw));
-        if bright {
-            fx.glow(p, 8.0, rgb(180, 200, 255), 0.22 * tw);
+        let c = pick(&palette, i);
+        if unit(i, 3) > 0.93 {
+            fx.sparkle(p, 7.0 + 4.0 * unit(i, 4), c, tw, PI / 4.0);
+        } else {
+            fx.p.circle_filled(p, 0.5 + unit(i, 4) * 0.8, fx.add(c, 0.75 * tw));
         }
     }
 }
 
 fn slow_comet(fx: &Fx) {
-    let (k, phase) = fx.cycle(0, 16.0);
-    let s = seed(1, k);
-    let start = fx.at(-0.1, 0.15 + 0.3 * unit(s, 1));
-    let end = fx.at(1.1, 0.35 + 0.35 * unit(s, 2));
-    let ctrl = fx.at(0.45, 0.05 + 0.2 * unit(s, 3));
+    fx.backdrop_stars(80.0);
+    let (k, phase) = fx.cycle(0, 18.0);
+    let s = seed(3, k);
+    let start = fx.at(-0.15, 0.1 + 0.25 * unit(s, 1));
+    let end = fx.at(1.15, 0.45 + 0.3 * unit(s, 2));
+    let ctrl = fx.at(0.5, 0.2 * unit(s, 3));
     let bez = |t: f32| {
         let u = 1.0 - t;
         Pos2::new(
@@ -2255,104 +2394,184 @@ fn slow_comet(fx: &Fx) {
             u * u * start.y + 2.0 * u * t * ctrl.y + t * t * end.y,
         )
     };
-    let fade = (phase * PI).sin().powf(0.5);
-    let tint = rgb(205, 225, 255);
-    for j in 0..24u32 {
-        let back = j as f32 / 24.0;
-        let t = (phase - back * 0.18).max(0.0);
-        let a = (1.0 - back).powi(2) * 0.4 * fade;
-        fx.glow(bez(t), 10.0 * (1.0 - back * 0.6), tint, a);
-    }
+    let fade = (phase * PI).sin().powf(0.35);
     let head = bez(phase);
-    fx.glow(head, 18.0, tint, 0.6 * fade);
-    fx.p.circle_filled(head, 2.2, fx.add(Color32::WHITE, 0.85 * fade));
+    let motion = (bez(phase + 0.01) - bez(phase - 0.01)).normalized();
+    let bend = Vec2::new(-motion.y, motion.x);
+    let warm = rgb(255, 236, 205);
+    let ice = rgb(130, 190, 255);
+    for j in 0..40u32 {
+        let back = j as f32 / 40.0;
+        let p = bez(phase - back * 0.22) + bend * back * back * 30.0;
+        let a = (1.0 - back).powf(1.5) * 0.22 * fade;
+        fx.glow(p, 6.0 + 18.0 * back, mix(warm, rgb(255, 190, 140), back), a);
+    }
+    let ion = rot(-motion, 0.22);
+    let len = fx.w() * 0.32;
+    fx.streak(head, head + ion * len, 2.5, fx.add(ice, 0.45 * fade));
+    fx.streak(head, head + ion * len * 0.6, 7.0, fx.add(ice, 0.12 * fade));
+    fx.glow(head, 28.0, rgb(170, 220, 255), 0.5 * fade);
+    fx.glow(head, 8.0, Color32::WHITE, 0.9 * fade);
+    fx.sparkle(head, 12.0, ice, 0.8 * fade, fx.t * 0.2);
 }
 
 fn nebula_clouds(fx: &Fx) {
-    fx.backdrop_stars(60.0);
-    let colors = [rgb(140, 90, 210), rgb(70, 120, 220), rgb(210, 90, 140)];
-    for i in 0..8u32 {
-        let p = fx.wander(i, 0.04);
+    fx.backdrop_stars(90.0);
+    let colors = [rgb(150, 80, 220), rgb(60, 110, 230), rgb(230, 80, 150), rgb(70, 190, 210)];
+    for i in 0..12u32 {
+        let p = fx.wander(i, 0.03);
         let breathe = 1.0 + 0.12 * (fx.t * 0.2 + unit(i, 2) * TAU).sin();
-        fx.blob(
+        let c = pick(&colors, i);
+        let rx = fx.w() * (0.14 + 0.1 * unit(i, 3)) * breathe;
+        let ry = fx.h() * (0.12 + 0.08 * unit(i, 4)) * breathe;
+        fx.blob(p, rx, ry, fx.col(c, 0.09));
+        fx.radial(
             p,
-            fx.w() * (0.18 + 0.1 * unit(i, 3)) * breathe,
-            fx.h() * (0.14 + 0.08 * unit(i, 4)) * breathe,
-            fx.col(pick(&colors, i), 0.09),
+            rx * 0.6,
+            ry * 0.6,
+            &[(0.0, fx.add(mix(c, Color32::WHITE, 0.25), 0.1)), (1.0, CLEAR)],
         );
+    }
+    for i in 0..8u32 {
+        let p = fx.wander(i + 50, 0.03);
+        let tw = 0.5 + 0.5 * fx.twinkle(i + 50, 0.8);
+        fx.sparkle(p, 6.0 + 6.0 * unit(i, 6), rgb(200, 220, 255), tw, 0.0);
     }
 }
 
 fn glowing_threads(fx: &Fx) {
-    let n = 24u32;
-    let pts: Vec<Pos2> = (0..n).map(|i| fx.wander(i, 0.08)).collect();
-    let limit = fx.min_side() * 0.12;
-    let tint = rgb(185, 215, 255);
-    for i in 0..pts.len() {
-        for j in (i + 1)..pts.len() {
-            let d = pts[i].distance(pts[j]);
+    let n = fx.count(34.0).clamp(24, 60);
+    let nodes: Vec<(Pos2, Color32)> = (0..n)
+        .map(|i| {
+            let hue = 0.52 + 0.25 * unit(i, 1) + fx.t * 0.01;
+            (fx.wander(i, 0.07), hsv(hue, 0.55, 1.0))
+        })
+        .collect();
+    let limit = fx.min_side() * 0.28;
+    for i in 0..nodes.len() {
+        for j in (i + 1)..nodes.len() {
+            let d = nodes[i].0.distance(nodes[j].0);
             if d < limit {
-                let a = (1.0 - d / limit) * 0.22;
-                fx.p.line_segment([pts[i], pts[j]], Stroke::new(1.0_f32, fx.add(tint, a)));
+                let a = (1.0 - d / limit).powf(1.5) * 0.5;
+                fx.glow_line(&[nodes[i].0, nodes[j].0], 1.2, mix(nodes[i].1, nodes[j].1, 0.5), a);
             }
         }
     }
-    for (i, &p) in pts.iter().enumerate() {
+    for (i, &(p, c)) in nodes.iter().enumerate() {
         let tw = 0.6 + 0.4 * fx.twinkle(i as u32, 0.9);
-        fx.glow(p, 8.0, tint, 0.28 * tw);
-        fx.p.circle_filled(p, 1.3, fx.add(Color32::WHITE, 0.6 * tw));
+        fx.glow(p, 16.0, c, 0.45 * tw);
+        fx.p.circle_filled(p, 2.0, fx.add(Color32::WHITE, 0.8 * tw));
     }
 }
 
 fn breathing_vignette(fx: &Fx) {
-    let breath = 0.5 + 0.5 * (fx.t * TAU / 6.0).sin();
-    fx.vignette(fx.col(Color32::BLACK, 0.15 + 0.2 * breath));
-    let tint = hsv((0.55 + fx.t * 0.01).fract(), 0.35, 0.7);
-    fx.vignette(fx.col(tint, 0.08));
+    let breath = 0.5 + 0.5 * (fx.t * TAU / 7.0).sin();
+    let c = fx.r.center();
+    let edge = |inner: f32, color: Color32| {
+        fx.radial(
+            c,
+            fx.w() * 0.75,
+            fx.h() * 0.75,
+            &[(0.0, CLEAR), (inner, CLEAR), (0.94, color), (1.0, color)],
+        );
+    };
+    edge(0.45, fx.col(Color32::BLACK, 0.3 + 0.25 * breath));
+    let tint = hsv(0.62 + 0.12 * (fx.t * 0.03).sin(), 0.65, 1.0);
+    edge(0.5, fx.add(tint, 0.18 + 0.22 * breath));
+    fx.glow(c, fx.min_side() * 0.6, rgb(255, 230, 200), 0.02 + 0.05 * (1.0 - breath));
 }
 
 fn falling_ash(fx: &Fx) {
-    for i in 0..fx.count(80.0) {
+    let low = Rect::from_min_max(fx.at(0.0, 0.6), fx.r.right_bottom());
+    fx.vgrad(low, CLEAR, fx.add(rgb(255, 110, 40), 0.14));
+    for i in 0..fx.count(90.0) {
         let depth = 0.5 + 0.5 * unit(i, 1);
-        let p = fx.drift(i, Vec2::new(4.0, 16.0) * depth, 14.0, 16.0);
-        let dark = unit(i, 2) > 0.75;
-        let c = if dark { rgb(90, 90, 95) } else { rgb(170, 170, 175) };
-        let r = (1.0 + 2.0 * unit(i, 3)) * (0.7 + 0.3 * depth) + if dark { 0.6 } else { 0.0 };
-        fx.p.circle_filled(p, r, fx.col(c, 0.28 + 0.15 * depth));
+        let p = fx.drift(i, Vec2::new(6.0, 18.0) * depth, 16.0, 16.0);
+        if unit(i, 9) > 0.8 {
+            let c = mix(rgb(255, 120, 40), rgb(255, 200, 90), unit(i, 4));
+            let tw = 0.5 + 0.5 * fx.twinkle(i, 2.2);
+            fx.glow(p, 6.0 * depth, c, 0.4 * tw);
+            fx.p.circle_filled(p, 1.0, fx.add(c, 0.9 * tw));
+            continue;
+        }
+        let dark = unit(i, 2) > 0.7;
+        let c = if dark { rgb(85, 85, 92) } else { rgb(175, 175, 182) };
+        let size = (1.2 + 2.2 * unit(i, 3)) * depth;
+        let spin = fx.t * (0.5 + unit(i, 5)) * if unit(i, 6) > 0.5 { 1.0 } else { -1.0 };
+        let flake: Vec<Pos2> = (0..5u32)
+            .map(|j| {
+                let a = j as f32 / 5.0 * TAU + spin;
+                let r = size * (0.6 + 0.4 * unit(i * 5 + j, 7));
+                p + rot(Vec2::new(a.cos() * r, a.sin() * r * 0.6), spin * 0.5)
+            })
+            .collect();
+        let a = 0.4 + 0.25 * depth;
+        fx.fan(p, &flake, fx.col(c, a), fx.col(c, a * 0.7));
     }
 }
 
 fn slow_rising_embers(fx: &Fx) {
-    for i in 0..fx.count(35.0) {
-        let p = fx.drift(i, Vec2::new(2.0, -10.0), 12.0, 20.0);
+    let low = Rect::from_min_max(fx.at(0.0, 0.65), fx.r.right_bottom());
+    fx.vgrad(low, CLEAR, fx.add(rgb(255, 90, 30), 0.18));
+    for i in 0..fx.count(45.0) {
+        let depth = 0.4 + 0.6 * unit(i, 1);
+        let p = fx.drift(i, Vec2::new(3.0, -16.0) * depth, 18.0, 20.0);
         let rise = ((fx.r.bottom() - p.y) / fx.h()).clamp(0.0, 1.0);
-        let fade = 1.0 - rise;
+        let fade = (1.0 - rise).powf(0.7);
         let flick = 0.6 + 0.4 * fx.twinkle(i, 2.0);
-        let c = mix(rgb(255, 90, 40), rgb(255, 180, 70), unit(i, 2));
-        fx.glow(p, 7.0, c, 0.35 * fade * flick);
-        fx.p.circle_filled(p, 1.2, fx.add(c, 0.7 * fade * flick));
+        let c = mix(rgb(255, 80, 30), rgb(255, 200, 80), unit(i, 2));
+        let a = fade * flick;
+        fx.streak(p, p + Vec2::new(-1.5, 10.0) * depth, 0.6 + 1.6 * depth, fx.add(c, 0.35 * a));
+        fx.glow(p, 6.0 + 12.0 * depth, c, 0.55 * a);
+        fx.p.circle_filled(p, 1.0 + 0.8 * depth, fx.add(mix(c, Color32::WHITE, 0.5), 0.9 * a));
     }
 }
 
 fn rain_on_glass(fx: &Fx) {
-    for i in 0..fx.count(32.0) {
+    let lights = [
+        rgb(255, 170, 80),
+        rgb(255, 90, 120),
+        rgb(90, 180, 255),
+        rgb(255, 220, 140),
+        rgb(140, 255, 200),
+    ];
+    for i in 0..14u32 {
+        let p = fx.at(unit(i + 300, 1), 0.45 + 0.5 * unit(i + 300, 2));
+        let r = 18.0 + 30.0 * unit(i + 300, 3);
+        let pulse = 0.7 + 0.3 * fx.twinkle(i + 300, 0.2);
+        fx.glow(p, r * 1.3, pick(&lights, i + 300), 0.3 * pulse);
+    }
+    fx.vgrad(fx.r, fx.col(rgb(40, 60, 90), 0.12), CLEAR);
+    for i in 0..fx.count(120.0) {
+        let p = fx.at(unit(i + 700, 1), unit(i + 700, 2));
+        fx.p.circle_filled(p, 0.7 + 0.8 * unit(i + 700, 3), fx.add(rgb(210, 225, 245), 0.14));
+    }
+    for i in 0..fx.count(40.0) {
         let (k, phase) = fx.cycle(i, 5.0 + 4.0 * unit(i, 1));
         let s = seed(i, k);
         let sliding = unit(s, 8) > 0.72 && phase < 0.35;
         let slide = if sliding { phase / 0.35 } else { 0.0 };
         let p = fx.at(unit(i, 2), (unit(i, 3) + slide * 0.12).min(0.98));
-        let r = 2.0 + 3.5 * unit(i, 4);
+        let r = 3.0 + 6.0 * unit(i, 4).powi(2);
         if sliding {
-            let tail = Pos2::new(p.x, p.y - slide * fx.h() * 0.1);
-            fx.streak(p, tail, 1.4, fx.col(rgb(210, 230, 245), 0.2));
+            let tail = Pos2::new(p.x, p.y - slide * fx.h() * 0.12);
+            fx.streak(p, tail, r * 0.8, fx.add(rgb(200, 220, 245), 0.18));
         }
-        fx.p.circle_filled(p, r, fx.col(rgb(200, 220, 235), 0.22));
-        fx.p.circle_stroke(p, r, Stroke::new(0.8_f32, fx.col(rgb(230, 240, 250), 0.3)));
-        fx.p.circle_filled(
-            p + Vec2::new(-r * 0.25, -r * 0.3),
-            r * 0.28,
-            fx.col(Color32::WHITE, 0.35),
+        fx.p.circle_filled(p + Vec2::new(0.0, r * 0.15), r, fx.col(rgb(10, 20, 35), 0.22));
+        fx.radial(
+            p,
+            r,
+            r * 1.05,
+            &[
+                (0.0, fx.add(rgb(150, 190, 230), 0.1)),
+                (0.8, fx.add(rgb(180, 210, 240), 0.18)),
+                (1.0, fx.add(rgb(220, 235, 255), 0.3)),
+            ],
         );
+        fx.soft_ring(p, r * 0.7, r * 0.3, 1.0, 0.4, 2.3, |f| {
+            fx.add(Color32::WHITE, 0.3 * (f * PI).sin())
+        });
+        fx.p.circle_filled(p + Vec2::new(-r * 0.3, -r * 0.35), r * 0.25, fx.add(Color32::WHITE, 0.7));
     }
 }
 
@@ -2360,66 +2579,91 @@ fn floating_light_orbs(fx: &Fx) {
     for i in 0..7u32 {
         let phase = unit(i, 1) * TAU;
         let speed = 0.15 + 0.1 * unit(i, 2);
-        let x = 0.5 + 0.32 * (fx.t * speed + phase).sin();
-        let y = 0.5 + 0.28 * (fx.t * speed * 2.0 + phase).sin();
-        let p = fx.at(x, y);
-        let c = hsv((unit(i, 3) + fx.t * 0.02).fract(), 0.4, 1.0);
+        let at = |t: f32| {
+            fx.at(
+                0.5 + 0.32 * (t * speed + phase).sin(),
+                0.5 + 0.28 * (t * speed * 2.0 + phase).sin(),
+            )
+        };
+        let c = hsv((unit(i, 3) + fx.t * 0.02).fract(), 0.45, 1.0);
         let r = 20.0 + 20.0 * unit(i, 4);
-        fx.glow(p, r * 2.2, c, 0.22);
-        fx.glow(p, r * 0.45, mix(c, Color32::WHITE, 0.6), 0.55);
+        for ghost in 1..7u32 {
+            let g = ghost as f32;
+            fx.glow(at(fx.t - g * 0.35), r * 0.5, c, 0.3 * (1.0 - g / 7.0).powi(2));
+        }
+        let p = at(fx.t);
+        fx.glow(p, r * 2.4, c, 0.22);
+        fx.glow(p, r * 0.9, c, 0.35);
+        fx.soft_ring(p, r * 0.9, r * 0.15, 1.0, 0.0, TAU, |_| {
+            fx.add(mix(c, Color32::WHITE, 0.4), 0.18)
+        });
+        fx.glow(p, r * 0.35, mix(c, Color32::WHITE, 0.6), 0.8);
     }
 }
 
 fn tide_glow(fx: &Fx) {
     let swell = 0.5 + 0.5 * (fx.t * TAU / 10.0).sin();
-    wave_band(
-        fx,
-        0.82 - 0.08 * swell,
-        fx.h() * 0.03,
-        0.0,
-        rgb(60, 190, 180),
-        0.16 + 0.08 * swell,
-    );
+    let amplitude = fx.h() * 0.03;
+    let crest = |base: f32, phase: f32| -> Vec<Pos2> {
+        (0..=64)
+            .map(|s| {
+                let f = s as f32 / 64.0;
+                Pos2::new(fx.r.left() + f * fx.w(), wave_top(fx, f, base, amplitude, phase))
+            })
+            .collect()
+    };
+    let back = 0.72 - 0.05 * swell;
+    wave_band(fx, back, amplitude, 2.1, rgb(60, 110, 220), 0.08);
+    fx.glow_line(&crest(back, 2.1), 1.2, rgb(110, 160, 255), 0.2);
+    let front = 0.8 - 0.07 * swell;
+    wave_band(fx, front, amplitude, 0.0, rgb(40, 170, 200), 0.18 + 0.08 * swell);
+    fx.glow_line(&crest(front, 0.0), 1.6, rgb(120, 255, 230), 0.55 * (0.6 + 0.4 * swell));
+    for i in 0..fx.count(50.0) {
+        let f = unit(i, 1);
+        let y = wave_top(fx, f, front, amplitude, 0.0) + unit(i, 2) * fx.h() * 0.15;
+        let p = Pos2::new(fx.r.left() + f * fx.w(), y);
+        let tw = fx.twinkle(i, 1.2).powi(3);
+        fx.glow(p, 4.0, rgb(120, 255, 230), 0.4 * tw);
+    }
 }
 
 fn prism_drift(fx: &Fx) {
     let spectrum = [
-        rgb(255, 80, 80),
-        rgb(255, 180, 60),
-        rgb(80, 220, 120),
-        rgb(70, 140, 255),
-        rgb(180, 90, 230),
+        None,
+        Some(rgb(255, 70, 70)),
+        Some(rgb(255, 200, 60)),
+        Some(rgb(80, 230, 110)),
+        Some(rgb(70, 150, 255)),
+        Some(rgb(170, 90, 255)),
+        None,
     ];
-    let color_at = |u: f32| {
-        let idx = u.clamp(0.0, 1.0) * (spectrum.len() - 1) as f32;
-        let i0 = idx.floor() as usize;
-        let i1 = (i0 + 1).min(spectrum.len() - 1);
-        mix(spectrum[i0], spectrum[i1], idx - i0 as f32)
-    };
-    for band in 0..4u32 {
-        let travel = (fx.t * (0.03 + 0.01 * band as f32) + unit(band, 1))
-            .rem_euclid(1.4)
-            - 0.2;
-        let shift = 0.18;
-        for layer in 0..3u32 {
-            let spread = 0.04 + layer as f32 * 0.025;
-            let a = 0.08 / (layer as f32 + 1.0);
-            let left = travel - spread;
-            let right = travel + spread;
+    let segments = spectrum.len() - 1;
+    for band in 0..3u32 {
+        let travel = (fx.t * (0.025 + 0.01 * band as f32) + unit(band, 1)).rem_euclid(1.5) - 0.25;
+        let width = 0.12 + 0.06 * unit(band, 2);
+        let slant = 0.25;
+        let a = 0.18 + 0.06 * unit(band, 3);
+        let color = |j: usize, vertical: f32| {
+            spectrum[j].map_or(CLEAR, |c| fx.add(c, a * vertical))
+        };
+        for s in 0..segments {
+            let left = travel - width * 0.5 + width * s as f32 / segments as f32;
+            let right = left + width / segments as f32;
             fx.quad(
                 [
-                    fx.at(left + shift, 0.0),
-                    fx.at(right + shift, 0.0),
+                    fx.at(left + slant, 0.0),
+                    fx.at(right + slant, 0.0),
                     fx.at(right, 1.0),
                     fx.at(left, 1.0),
                 ],
-                [
-                    fx.add(color_at(0.0), a),
-                    fx.add(color_at(1.0), a),
-                    fx.add(color_at(1.0), a),
-                    fx.add(color_at(0.0), a),
-                ],
+                [color(s, 1.0), color(s + 1, 1.0), color(s + 1, 0.3), color(s, 0.3)],
             );
+        }
+        for j in 0..5u32 {
+            let v = unit(band * 10 + j, 4);
+            let tw = fx.twinkle(band * 10 + j, 0.7).powi(3);
+            let p = fx.at(travel + slant * (1.0 - v), v);
+            fx.sparkle(p, 6.0, rgb(255, 255, 255), tw * 0.8, PI / 4.0);
         }
     }
 }
