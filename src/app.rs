@@ -39122,6 +39122,24 @@ self.document.is_some(), egui::Button::new("Properties…"))
         .inner
     }
 
+    /// Heading for a group of Options controls. Later groups sit under a divider.
+    fn options_section_heading(ui: &mut egui::Ui, title: &str, first: bool) {
+        if first {
+            ui.add_space(2.0);
+        } else {
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(8.0);
+        }
+        ui.label(
+            egui::RichText::new(title)
+                .strong()
+                .size(14.0)
+                .color(Self::appearance_window_text_color(ui)),
+        );
+        ui.add_space(4.0);
+    }
+
     fn options_draw_pane(&mut self, ui: &mut egui::Ui, pane: OptionsPane) {
         // Every labelled control sits in a two-column grid whose label cells
         // share one width, so the controls share left and right edges.
@@ -39135,6 +39153,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         Self::begin_options_label_column(ui);
         match pane {
                 OptionsPane::Editor => {
+                    Self::options_section_heading(ui, "Workspace", true);
                     let single_before = self.editor_options.single_pane_mode;
                     Self::options_checkbox(
                         ui,
@@ -39148,36 +39167,84 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     if self.editor_options.single_pane_mode && !single_before {
                         self.enforce_single_pane_mode();
                     }
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.select_new_paste,
-                        "Select newly pasted items",
-                    );
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.zoom_based_nudge,
-                        "Nudge beats based on zoom level",
-                    );
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.assist_subbeats,
-                        "Assist Tick on beats and sub-beats",
-                    );
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.chart_subbeats,
-                        "Show sub-beats in chart panes",
-                    );
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.show_measure_counter,
-                        "Show measure counter",
-                    )
-                    .on_hover_text(
-                        "Draw the measure number on each measure line. Beat 1 is measure 0. \
-                         Hidden while a timing grid is enabled.",
-                    );
-                    Self::options_checkbox(ui, &mut self.editor_options.show_fps, "Show FPS");
+                    ui.add_space(4.0);
+                    grid("editor_workspace_values").show(ui, |ui| {
+                        Self::editor_options_label(ui, "Starting zoom");
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(&mut self.editor_options.starting_zoom_level)
+                                .range(MIN_ZOOM_LEVEL..=max_zoom_level())
+                                .speed(1),
+                        )
+                        .on_hover_text(
+                            "Zoom level used when a file opens. A higher number is more zoomed in.",
+                        );
+                        ui.end_row();
+
+                        Self::editor_options_label(ui, "Starting note size");
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(&mut self.editor_options.starting_note_size_level)
+                                .range(1..=max_note_size_level())
+                                .speed(1),
+                        )
+                        .on_hover_text(
+                            "Note size used when a file opens. A higher number draws larger notes.",
+                        );
+                        ui.end_row();
+
+                        Self::editor_options_label(ui, "Starting receptor height");
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(
+                                &mut self.editor_options.starting_receptor_height_percent,
+                            )
+                            .range(MIN_RECEPTOR_HEIGHT_PERCENT..=MAX_RECEPTOR_HEIGHT_PERCENT)
+                            .speed(1)
+                            .suffix(" %"),
+                        )
+                        .on_hover_text(
+                            "Receptor line when a file opens, as a percent of the pane. \
+                             0 is the incoming edge.",
+                        );
+                        ui.end_row();
+
+                        Self::editor_options_label(ui, "Default open width");
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(&mut self.editor_options.default_open_pane_width)
+                                .range(MIN_DEFAULT_OPEN_PANE_WIDTH..=MAX_DEFAULT_OPEN_PANE_WIDTH)
+                                .speed(1.0)
+                                .max_decimals(0)
+                                .suffix(" px"),
+                        )
+                        .on_hover_text(
+                            "Width of the sync pane when a song opens, and of the first level pane. \
+                             A narrower window uses the full available width.",
+                        );
+                        ui.end_row();
+
+                        Self::editor_options_label(ui, "Undocked grid");
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(&mut self.editor_options.undocked_pane_grid_px)
+                                .range(MIN_UNDOCKED_PANE_GRID_PX..=MAX_UNDOCKED_PANE_GRID_PX)
+                                .speed(1.0)
+                                .max_decimals(0)
+                                .suffix(" px"),
+                        )
+                        .on_hover_text(
+                            "Hold Shift while dragging an undocked pane by its title bar, or while resizing it from an edge, to snap to this grid.",
+                        );
+                        ui.end_row();
+                    });
+
+                    Self::options_section_heading(ui, "Mouse and selection", false);
                     Self::options_checkbox(
                         ui,
                         &mut self.editor_options.drag_notes_with_mouse,
@@ -39187,6 +39254,11 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         "Click a note and drag it to another column. With a snap selected, \
                          vertical drags move by that snap. A selection moves together, and \
                          columns wrap around. Hold and roll tails still resize on their own.",
+                    );
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.select_new_paste,
+                        "Select newly pasted items",
                     );
                     Self::options_checkbox(
                         ui,
@@ -39208,16 +39280,6 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     );
                     Self::options_checkbox(
                         ui,
-                        &mut self.editor_options.sync_click_moves_receptors,
-                        "Sync click moves the receptors",
-                    )
-                    .on_hover_text(
-                        "A left click in the Sync pane jumps to that time, then the receptors \
-                         glide back to their saved height. When this is off, a click only \
-                         selects beats.",
-                    );
-                    Self::options_checkbox(
-                        ui,
                         &mut self.editor_options.move_receptors_on_ctrl_click,
                         "Move receptors on Ctrl + click",
                     )
@@ -39225,76 +39287,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         "Hold Ctrl to drag the receptor line. When this is off, a click on \
                          the receptors is enough.",
                     );
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.place_holds_while_playing,
-                        "Allow to place held notes while the song is playing",
-                    )
-                    .on_hover_text(
-                        "Hold a note key during playback to stretch a hold to the current time. \
-                         When this is off, that key places a tap instead.",
-                    );
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.show_msd_rating_feedback,
-                        "Show MSD rating feedback",
-                    );
-                    grid("editor_note_placement_offset").show(ui, |ui| {
-                        Self::editor_options_label(
-                            ui,
-                            "Note placement offset compensation (ms)",
-                        )
-                        .on_hover_text(
-                            "While the song is playing, note keys use this many milliseconds \
-                             before the playhead. Positive values place the note earlier, which \
-                             compensates for keyboard lag, audio delay, or screen lag. Negative \
-                             values place it later. Stopped editing still uses the playhead.",
-                        );
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(&mut self.editor_options.note_placement_offset_ms)
-                                .range(-MAX_NOTE_PLACEMENT_OFFSET_MS..=MAX_NOTE_PLACEMENT_OFFSET_MS)
-                                .speed(1)
-                                .suffix(" ms"),
-                        );
-                        ui.end_row();
-                    });
-                    grid("editor_playlist_end_fade").show(ui, |ui| {
-                        Self::editor_options_label(ui, "Playlist end fade")
-                            .on_hover_text(
-                                "After the last note, fade the music out over this time and play \
-                                 the next song. Set to 0 to change songs immediately.",
-                            );
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(&mut self.editor_options.playlist_end_fade_ms)
-                                .range(0..=MAX_PLAYLIST_END_FADE_MS)
-                                .speed(50)
-                                .suffix(" ms"),
-                        );
-                        ui.end_row();
-                    });
-                    grid("editor_hold_creation_min_press").show(ui, |ui| {
-                        Self::editor_options_label(ui, "Minimum key press to create holds")
-                            .on_hover_text(
-                                "A note key must stay down at least this long before it becomes a \
-                                 hold. Shorter presses stay taps even when the playhead reaches \
-                                 another snap row. Set to 0 to disable.",
-                            );
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(
-                                &mut self.editor_options.hold_creation_min_press_ms,
-                            )
-                            .range(0..=MAX_HOLD_CREATION_MIN_PRESS_MS)
-                            .speed(1)
-                            .suffix(" ms"),
-                        );
-                        ui.end_row();
-                    });
+
+                    Self::options_section_heading(ui, "Note placement", false);
                     grid("editor_placement_snap_mode").show(ui, |ui| {
                         Self::editor_options_label(ui, "Cursor snap when placing notes")
                             .on_hover_text(
@@ -39321,6 +39315,118 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         });
                         ui.end_row();
                     });
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.place_holds_while_playing,
+                        "Allow to place held notes while the song is playing",
+                    )
+                    .on_hover_text(
+                        "Hold a note key during playback to stretch a hold to the current time. \
+                         When this is off, that key places a tap instead.",
+                    );
+                    ui.add_space(4.0);
+                    grid("editor_note_placement_values").show(ui, |ui| {
+                        Self::editor_options_label(ui, "Minimum key press to create holds")
+                            .on_hover_text(
+                                "A note key must stay down at least this long before it becomes a \
+                                 hold. Shorter presses stay taps even when the playhead reaches \
+                                 another snap row. Set to 0 to disable.",
+                            );
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(
+                                &mut self.editor_options.hold_creation_min_press_ms,
+                            )
+                            .range(0..=MAX_HOLD_CREATION_MIN_PRESS_MS)
+                            .speed(1)
+                            .suffix(" ms"),
+                        );
+                        ui.end_row();
+
+                        Self::editor_options_label(
+                            ui,
+                            "Note placement offset compensation (ms)",
+                        )
+                        .on_hover_text(
+                            "While the song is playing, note keys use this many milliseconds \
+                             before the playhead. Positive values place the note earlier, which \
+                             compensates for keyboard lag, audio delay, or screen lag. Negative \
+                             values place it later. Stopped editing still uses the playhead.",
+                        );
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(&mut self.editor_options.note_placement_offset_ms)
+                                .range(-MAX_NOTE_PLACEMENT_OFFSET_MS..=MAX_NOTE_PLACEMENT_OFFSET_MS)
+                                .speed(1)
+                                .suffix(" ms"),
+                        );
+                        ui.end_row();
+
+                        Self::editor_options_label(ui, "Hold split gap");
+                        Self::appearance_row_control_scope(ui, |ui| {
+                            egui::ComboBox::from_id_salt("hold_split_gap_snap")
+                                .selected_text(Self::snap_name(
+                                    self.editor_options.hold_split_gap_snap,
+                                ))
+                                .width(OPTIONS_CONTROL_SIZE[0])
+                                .show_ui(ui, |ui| {
+                                    for snap in NOTE_SNAP_VALUES {
+                                        if ui
+                                            .selectable_label(
+                                                self.editor_options.hold_split_gap_snap == snap,
+                                                Self::snap_name(snap),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.editor_options.hold_split_gap_snap = snap;
+                                        }
+                                    }
+                                });
+                        });
+                        ui.end_row();
+
+                        Self::editor_options_label(ui, "Roll split gap");
+                        Self::appearance_row_control_scope(ui, |ui| {
+                            egui::ComboBox::from_id_salt("roll_split_gap_snap")
+                                .selected_text(Self::snap_name(
+                                    self.editor_options.roll_split_gap_snap,
+                                ))
+                                .width(OPTIONS_CONTROL_SIZE[0])
+                                .show_ui(ui, |ui| {
+                                    for snap in NOTE_SNAP_VALUES {
+                                        if ui
+                                            .selectable_label(
+                                                self.editor_options.roll_split_gap_snap == snap,
+                                                Self::snap_name(snap),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.editor_options.roll_split_gap_snap = snap;
+                                        }
+                                    }
+                                });
+                        });
+                        ui.end_row();
+                    });
+
+                    Self::options_section_heading(ui, "Chart display", false);
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.chart_subbeats,
+                        "Show sub-beats in chart panes",
+                    );
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.show_measure_counter,
+                        "Show measure counter",
+                    )
+                    .on_hover_text(
+                        "Draw the measure number on each measure line. Beat 1 is measure 0. \
+                         Hidden while a timing grid is enabled.",
+                    );
+                    ui.add_space(4.0);
                     grid("editor_song_progress_style").show(ui, |ui| {
                         Self::editor_options_label(ui, "Song progress").on_hover_text(
                             "Classic draws a bar in each level pane. Arrow Vortex keeps one chart scrollbar on the right. \
@@ -39345,6 +39451,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         });
                         ui.end_row();
                     });
+                    Self::options_checkbox(ui, &mut self.editor_options.show_fps, "Show FPS");
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.show_msd_rating_feedback,
+                        "Show MSD rating feedback",
+                    );
+                    ui.add_space(4.0);
                     grid("editor_hud_log").show(ui, |ui| {
                         Self::editor_options_label(ui, "Recent actions history log")
                             .on_hover_text(
@@ -39408,36 +39521,43 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         );
                         ui.end_row();
                     });
+
+                    Self::options_section_heading(ui, "Navigation and Sync", false);
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.sync_click_moves_receptors,
+                        "Sync click moves the receptors",
+                    )
+                    .on_hover_text(
+                        "A left click in the Sync pane jumps to that time, then the receptors \
+                         glide back to their saved height. When this is off, a click only \
+                         selects beats.",
+                    );
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.zoom_based_nudge,
+                        "Nudge beats based on zoom level",
+                    );
+
+                    Self::options_section_heading(ui, "Assist Tick", false);
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.assist_subbeats,
+                        "Assist Tick on beats and sub-beats",
+                    );
                     ui.add_space(6.0);
                     self.assist_tick_sound_controls(ui, AssistTickKind::Beat);
                     ui.add_space(8.0);
                     self.assist_tick_sound_controls(ui, AssistTickKind::Note);
-                    Self::options_checkbox(
-                        ui,
-                        &mut self.editor_options.remove_duplicate_bpms,
-                        "Remove duplicate BPMs on save",
-                    );
+
+                    Self::options_section_heading(ui, "Saving", false);
                     Self::options_checkbox(
                         ui,
                         &mut self.editor_options.backup_saves,
                         "Backup all saves",
                     );
                     ui.add_space(4.0);
-                    grid("editor_option_values").show(ui, |ui| {
-                        Self::editor_options_label(ui, "Smooth BPM oscillations within");
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(
-                                &mut self.editor_options.bpm_oscillation_threshold,
-                            )
-                            .range(0.0..=5.0)
-                            .speed(0.01)
-                            .max_decimals(3)
-                            .suffix(" BPM"),
-                        );
-                        ui.end_row();
-
+                    grid("editor_autosave").show(ui, |ui| {
                         Self::options_label_checkbox(
                             ui,
                             &mut self.editor_options.autosave,
@@ -39454,124 +39574,26 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             );
                         });
                         ui.end_row();
+                    });
+                    Self::options_checkbox(
+                        ui,
+                        &mut self.editor_options.remove_duplicate_bpms,
+                        "Remove duplicate BPMs on save",
+                    );
 
-                        Self::editor_options_label(ui, "Hold split gap");
-                        Self::appearance_row_control_scope(ui, |ui| {
-                            egui::ComboBox::from_id_salt("hold_split_gap_snap")
-                                .selected_text(Self::snap_name(
-                                    self.editor_options.hold_split_gap_snap,
-                                ))
-                                .width(OPTIONS_CONTROL_SIZE[0])
-                                .show_ui(ui, |ui| {
-                                    for snap in NOTE_SNAP_VALUES {
-                                        if ui
-                                            .selectable_label(
-                                                self.editor_options.hold_split_gap_snap == snap,
-                                                Self::snap_name(snap),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.editor_options.hold_split_gap_snap = snap;
-                                        }
-                                    }
-                                });
-                        });
-                        ui.end_row();
-
-                        Self::editor_options_label(ui, "Roll split gap");
-                        Self::appearance_row_control_scope(ui, |ui| {
-                            egui::ComboBox::from_id_salt("roll_split_gap_snap")
-                                .selected_text(Self::snap_name(
-                                    self.editor_options.roll_split_gap_snap,
-                                ))
-                                .width(OPTIONS_CONTROL_SIZE[0])
-                                .show_ui(ui, |ui| {
-                                    for snap in NOTE_SNAP_VALUES {
-                                        if ui
-                                            .selectable_label(
-                                                self.editor_options.roll_split_gap_snap == snap,
-                                                Self::snap_name(snap),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.editor_options.roll_split_gap_snap = snap;
-                                        }
-                                    }
-                                });
-                        });
-                        ui.end_row();
-
-                        Self::editor_options_label(ui, "Starting zoom");
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(&mut self.editor_options.starting_zoom_level)
-                                .range(MIN_ZOOM_LEVEL..=max_zoom_level())
-                                .speed(1),
-                        )
-                        .on_hover_text(
-                            "Zoom level used when a file opens. A higher number is more zoomed in.",
-                        );
-                        ui.end_row();
-
-                        Self::editor_options_label(ui, "Starting note size");
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(&mut self.editor_options.starting_note_size_level)
-                                .range(1..=max_note_size_level())
-                                .speed(1),
-                        )
-                        .on_hover_text(
-                            "Note size used when a file opens. A higher number draws larger notes.",
-                        );
-                        ui.end_row();
-
-                        Self::editor_options_label(ui, "Undocked grid");
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(&mut self.editor_options.undocked_pane_grid_px)
-                                .range(MIN_UNDOCKED_PANE_GRID_PX..=MAX_UNDOCKED_PANE_GRID_PX)
-                                .speed(1.0)
-                                .max_decimals(0)
-                                .suffix(" px"),
-                        )
-                        .on_hover_text(
-                            "Hold Shift while dragging an undocked pane by its title bar, or while resizing it from an edge, to snap to this grid.",
-                        );
-                        ui.end_row();
-
-                        Self::editor_options_label(ui, "Starting receptor height");
+                    Self::options_section_heading(ui, "Timing", false);
+                    grid("editor_timing_values").show(ui, |ui| {
+                        Self::editor_options_label(ui, "Smooth BPM oscillations within");
                         Self::appearance_row_control_add_sized(
                             ui,
                             OPTIONS_CONTROL_SIZE,
                             egui::DragValue::new(
-                                &mut self.editor_options.starting_receptor_height_percent,
+                                &mut self.editor_options.bpm_oscillation_threshold,
                             )
-                            .range(MIN_RECEPTOR_HEIGHT_PERCENT..=MAX_RECEPTOR_HEIGHT_PERCENT)
-                            .speed(1)
-                            .suffix(" %"),
-                        )
-                        .on_hover_text(
-                            "Receptor line when a file opens, as a percent of the pane. \
-                             0 is the incoming edge.",
-                        );
-                        ui.end_row();
-
-                        Self::editor_options_label(ui, "Default open width");
-                        Self::appearance_row_control_add_sized(
-                            ui,
-                            OPTIONS_CONTROL_SIZE,
-                            egui::DragValue::new(&mut self.editor_options.default_open_pane_width)
-                                .range(MIN_DEFAULT_OPEN_PANE_WIDTH..=MAX_DEFAULT_OPEN_PANE_WIDTH)
-                                .speed(1.0)
-                                .max_decimals(0)
-                                .suffix(" px"),
-                        )
-                        .on_hover_text(
-                            "Width of the sync pane when a song opens, and of the first level pane. \
-                             A narrower window uses the full available width.",
+                            .range(0.0..=5.0)
+                            .speed(0.01)
+                            .max_decimals(3)
+                            .suffix(" BPM"),
                         );
                         ui.end_row();
 
@@ -39588,6 +39610,24 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         .on_hover_text(
                             "Fastest tempo Requantize (Recolorize) may insert between notes. \
                              Lower caps keep saved BPMs tamer but may nudge note timing.",
+                        );
+                        ui.end_row();
+                    });
+
+                    Self::options_section_heading(ui, "Playback", false);
+                    grid("editor_playback_values").show(ui, |ui| {
+                        Self::editor_options_label(ui, "Playlist end fade")
+                            .on_hover_text(
+                                "After the last note, fade the music out over this time and play \
+                                 the next song. Set to 0 to change songs immediately.",
+                            );
+                        Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(&mut self.editor_options.playlist_end_fade_ms)
+                                .range(0..=MAX_PLAYLIST_END_FADE_MS)
+                                .speed(50)
+                                .suffix(" ms"),
                         );
                         ui.end_row();
 
@@ -39612,16 +39652,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         );
                         ui.end_row();
                     });
-                    ui.add_space(12.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-                    ui.label(
-                        egui::RichText::new("Extras")
-                            .strong()
-                            .size(14.0)
-                            .color(Self::appearance_window_text_color(ui)),
-                    );
-                    ui.add_space(4.0);
+
+                    Self::options_section_heading(ui, "Extras", false);
                     grid("editor_background_effect").show(ui, |ui| {
                         Self::editor_options_label(ui, "Background effect").on_hover_text(
                             "Drawn over the song background. It stays visible when that layer is hidden. None hides every effect.",
@@ -58374,15 +58406,11 @@ mod tests {
         assert_eq!(monokai.accent_2, [223, 128, 76, 255]);
         assert_eq!(monokai.accent_3, [255, 190, 72, 255]);
         assert_eq!(monokai.chart_information_border, [92, 87, 74, 180]);
-        assert_eq!(monokai.snaps[0].fill, [253, 74, 74, 255]);
-        assert_eq!(monokai.snaps[0].status_text, [239, 59, 59, 255]);
-        assert_eq!(monokai.snaps[1].fill, [106, 132, 242, 255]);
-        assert_eq!(monokai.snaps[1].status_text, [69, 115, 214, 255]);
-        assert_eq!(monokai.snaps[2].fill, [190, 157, 242, 255]);
-        assert_eq!(monokai.snaps[2].status_text, [154, 118, 196, 255]);
-        assert_eq!(monokai.snaps[6].fill, [111, 236, 215, 255]);
-        assert_eq!(monokai.snaps[6].status_text, [54, 209, 196, 255]);
-        assert_eq!(monokai.snap_border, [22, 20, 24, 255]);
+        // Monokai Dark borrows the Dark mode snap colors.
+        let dark = super::ProgramAppearance::dark();
+        assert_eq!(monokai.snaps, dark.snaps);
+        assert_eq!(monokai.snap_border, dark.snap_border);
+        assert_eq!(monokai.snap_border_width, dark.snap_border_width);
         let monokai_appearance = super::AppearanceColors::monokai();
         assert_eq!(monokai_appearance.program, monokai);
         assert_eq!(

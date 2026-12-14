@@ -2,19 +2,27 @@
 
 ## Options
 
-The Editor page is how charting behaves. The Noteskins page is the note graphics, described below.
+The Editor page is how charting behaves. The Noteskins page is the note graphics, described below. The page is split into sections.
 
-**Single pane mode** keeps one difficulty open at a time. Launching another one replaces the pane you already have.
+**Workspace** is the layout a file opens with. **Single pane mode** keeps one difficulty open at a time. Launching another one replaces the pane you already have. **Starting zoom**, **Starting note size**, **Starting receptor height**, and **Default open width** are what a file opens with. **Undocked grid** is the Shift snap for a floating pane.
 
-**Drag notes using the mouse** lets you drag a note, or a whole selection, to another column or row. Hold and roll ends still resize when this is off. **Select holds by their body/tails** makes a box select a hold when it crosses the body or the tail. **Move receptors on Ctrl + click** makes the receptor drag need Ctrl.
+**Mouse and selection** is how clicking and dragging behave. **Drag notes using the mouse** lets you drag a note, or a whole selection, to another column or row. Hold and roll ends still resize when this is off. **Select newly pasted items** selects what you just pasted. **Select holds by their body/tails** makes a box select a hold when it crosses the body or the tail. **Clear region when clicking outside it** removes the region highlight. **Move receptors on Ctrl + click** makes the receptor drag need Ctrl.
 
-**Allow to place held notes while the song is playing** stretches a hold if you hold the key during playback. **Note placement offset compensation** is how far before the playhead a key pressed during playback lands. **Cursor snap when placing notes** is Snap floor or Nearest snap. **Minimum key press to create holds** is how long a key must stay down before it becomes a hold.
+**Note placement** is how keys become taps, holds, and splits. **Cursor snap when placing notes** is Snap floor or Nearest snap. **Allow to place held notes while the song is playing** stretches a hold if you hold the key during playback. **Minimum key press to create holds** is how long a key must stay down before it becomes a hold. **Note placement offset compensation** is how far before the playhead a key pressed during playback lands. **Hold split gap** and **Roll split gap** are the space left when a note splits a hold or a roll.
 
-**Show measure counter**, **Show sub-beats in chart panes**, **Song progress**, and **Show FPS** are what gets drawn. **Recent actions history log** is the short list of messages on the active pane: where it sits, which way new lines appear, how long they stay, and how wide they get.
+**Chart display** is what gets drawn. **Show sub-beats in chart panes**, **Show measure counter**, **Song progress**, **Show FPS**, and **Show MSD rating feedback** are the pane marks. **Recent actions history log** is the short list of messages on the active pane: where it sits, which way new lines appear, how long they stay, and how wide they get.
 
-**Hold split gap** and **Roll split gap** are the space left when a note splits a hold or a roll. **Starting zoom**, **Starting note size**, **Starting receptor height**, and **Default open width** are what a file opens with. **Undocked grid** is the Shift snap for a floating pane. **Nudge beats based on zoom level** makes the small Sync nudge follow the zoom. **Recolorize BPM cap** is the fastest tempo Requantize may insert. **Remove duplicate BPMs on save** drops repeated tempos. **Backup all saves** and **Auto-save every** are the backup and the timed save.
+**Navigation and Sync** is moving through the song. **Sync click moves the receptors** makes a click in the Sync pane jump to that time. **Nudge beats based on zoom level** makes the small Sync nudge follow the zoom.
 
-The click sounds for beats and notes are on this page too.
+**Assist Tick** is the beat and note click. **Assist Tick on beats and sub-beats** includes the smaller beats. The click sounds and volumes are here too.
+
+**Saving** is file safety. **Backup all saves** and **Auto-save every** are the backup and the timed save. **Remove duplicate BPMs on save** drops repeated tempos.
+
+**Timing** is tempo cleanup. **Smooth BPM oscillations within** merges tiny BPM wobble. **Recolorize BPM cap** is the fastest tempo Requantize may insert.
+
+**Playback** is song and movie timing. **Playlist end fade** is how long the music fades after the last note. **Movie clock trim** speeds background movies up or down.
+
+**Extras** is the background effect: which one is drawn, how strong it is, and how fast it plays.
 
 **Defaults** puts the editor settings back, and it also puts hotkeys and colors back to the built-in set. Changes apply as you set them.
 
