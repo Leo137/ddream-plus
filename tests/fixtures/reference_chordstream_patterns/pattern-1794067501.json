@@ -1,0 +1,422 @@
+{
+  "format": "ddream-pattern",
+  "version": 1,
+  "step_type": "dance-single",
+  "lanes": 4,
+  "notes": [
+    {
+      "row": 0,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 0,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 12,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 12,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 24,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 36,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 36,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 48,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 48,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 60,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 72,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 72,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 84,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 84,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 96,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 108,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 108,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 120,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 120,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 132,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 144,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 144,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 156,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 156,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 168,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 180,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 180,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 192,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 192,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 204,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 216,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 216,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 228,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 228,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 240,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 252,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 252,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 264,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 264,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 276,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 288,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 288,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 300,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 300,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 312,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 324,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 324,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 336,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 336,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 348,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 360,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 360,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 372,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 372,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 384,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 396,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 396,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 408,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 408,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 420,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 432,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 432,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 444,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 444,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 456,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 468,
+      "lane": 2,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 468,
+      "lane": 3,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 480,
+      "lane": 0,
+      "kind": "1",
+      "player": 0
+    },
+    {
+      "row": 480,
+      "lane": 1,
+      "kind": "1",
+      "player": 0
+    }
+  ]
+}

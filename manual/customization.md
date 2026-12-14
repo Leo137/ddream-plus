@@ -1,0 +1,45 @@
+`O` opens **Options**. **Tools → Hotkeys** and **Tools → Appearance** are the other two windows. Changes are kept in the `save` folder next to the program.
+
+## Options
+
+The Editor page is how charting behaves. The Noteskins page is the note graphics, described below.
+
+**Single pane mode** keeps one difficulty open at a time. Launching another one replaces the pane you already have.
+
+**Drag notes using the mouse** lets you drag a note, or a whole selection, to another column or row. Hold and roll ends still resize when this is off. **Select holds by their body/tails** makes a box select a hold when it crosses the body or the tail. **Move receptors on Ctrl + click** makes the receptor drag need Ctrl.
+
+**Allow to place held notes while the song is playing** stretches a hold if you hold the key during playback. **Note placement offset compensation** is how far before the playhead a key pressed during playback lands. **Cursor snap when placing notes** is Snap floor or Nearest snap. **Minimum key press to create holds** is how long a key must stay down before it becomes a hold.
+
+**Show measure counter**, **Show sub-beats in chart panes**, **Song progress**, and **Show FPS** are what gets drawn. **Recent actions history log** is the short list of messages on the active pane: where it sits, which way new lines appear, how long they stay, and how wide they get.
+
+**Hold split gap** and **Roll split gap** are the space left when a note splits a hold or a roll. **Starting zoom**, **Starting note size**, **Starting receptor height**, and **Default open width** are what a file opens with. **Undocked grid** is the Shift snap for a floating pane. **Nudge beats based on zoom level** makes the small Sync nudge follow the zoom. **Recolorize BPM cap** is the fastest tempo Requantize may insert. **Remove duplicate BPMs on save** drops repeated tempos. **Backup all saves** and **Auto-save every** are the backup and the timed save.
+
+The click sounds for beats and notes are on this page too.
+
+**Defaults** puts the editor settings back, and it also puts hotkeys and colors back to the built-in set. Changes apply as you set them.
+
+## Hotkeys
+
+**Tools → Hotkeys** lists every command, in groups: File, Playback, Navigation, Editing, Sync, View, Comments, Note Layers, X-Mod, and Playlist mode.
+
+**Set** waits for a key. **Add** gives the command another key. **Clear** removes one. Escape cancels a key you have not finished. A row that says **also** is sharing that key with another command. **Reset to defaults** puts only the keys back.
+
+Shift+`1` always places a mine in column 1. That key cannot be given to another command.
+
+## Appearance
+
+**Tools → Appearance** is colors, fonts, and line sizes. The sections are Program, Waveform Layer, Note Fallback Layer, Editor, Song progress, Beat Layer, X-Mod Layer, Level Panes, and Color Presets.
+
+Program is the menus, buttons, and the font. The layer pages are the chart drawing: waveform, beat lines, X-Mod marks, panes, and the song progress bar. Color Presets applies a whole theme, such as Dark mode or Light mode, and keeps the font you already chose.
+
+On a color row, Copy and Paste use color text. `255, 128, 0` and `#FF8000` both work. **Save JSON** and **Load JSON** store a theme in a file.
+
+Waveform Layer also sets how the wave is drawn. **Shape** is Rectified, which mirrors each row around the center, or Signed, which draws from the lowest sample to the highest. **Brightness** is Uniform, or By amplitude, which dims quiet rows. **Smoothing** is Off, 2×, 3×, or 4×. Higher averages more sub-rows into each pixel row. 4× is the default.
+
+## Noteskins
+
+**Options → Noteskins** picks the note graphics for each mode: Dance, Pump, KB7, Beat, and Pop'n. The list is the noteskins in a `Noteskins` folder beside the program. Put a noteskin there and it shows up in the list. If that folder is missing, the program uses the noteskins it shipped with. Dance ships with Delta, `cirx`, `periwinkle-inf-flash`, `standard-note`, and Etterna `default`; Pump and KB7 ship with Etterna's skins.
+
+**Receptor opacity** and **Receptor tap explosions** are how solid the receptors and the tap flashes are. **Disable lift animations** keeps a lift on its first frame. **Render fake notes style** is a circled F, or a faded note. **Opacity level** is how faded, and it only applies to the faded style.
+
+**Use noteskin defaults** draws hold bodies the way that noteskin asks. Uncheck it to set where the body starts after the head and where it stops before the tail, for every noteskin.

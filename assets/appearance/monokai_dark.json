@@ -1,0 +1,962 @@
+{
+  "Version": 1,
+  "dark_mode": true,
+  "program": {
+    "sidebar_background": {
+      "start": [
+        45,
+        42,
+        46,
+        255
+      ],
+      "end": [
+        39,
+        36,
+        40,
+        255
+      ],
+      "direction": "down"
+    },
+    "sidebar_text": {
+      "color": [
+        141,
+        141,
+        142,
+        255
+      ],
+      "size": 12.0,
+      "family": "Proportional"
+    },
+    "sidebar_text_hover": [
+      255,
+      216,
+      102,
+      255
+    ],
+    "sidebar_heading": {
+      "color": [
+        252,
+        252,
+        250,
+        255
+      ],
+      "size": 12.5,
+      "family": "Proportional"
+    },
+    "sidebar_separator": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "sidebar_separator_width": 0.0,
+    "sidebar_accent": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "sidebar_active_border": [
+      255,
+      216,
+      102,
+      255
+    ],
+    "sidebar_indent": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "sidebar_indent_width": 1.0,
+    "sidebar_scrollbar_thumb": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "sidebar_scrollbar_track": [
+      38,
+      36,
+      40,
+      255
+    ],
+    "sidebar_close_background": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "sidebar_close_background_hover": [
+      82,
+      78,
+      86,
+      255
+    ],
+    "sidebar_close_text": [
+      159,
+      159,
+      159,
+      255
+    ],
+    "sidebar_close_text_hover": [
+      255,
+      216,
+      102,
+      255
+    ],
+    "sidebar_close_border": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "sidebar_close_border_hover": [
+      255,
+      216,
+      102,
+      255
+    ],
+    "sidebar_resize_highlight": [
+      252,
+      252,
+      250,
+      255
+    ],
+    "pane_background": [
+      45,
+      42,
+      46,
+      255
+    ],
+    "workspace_background": [
+      30,
+      28,
+      32,
+      255
+    ],
+    "pane_separator": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "pane_separator_width": 1.0,
+    "pane_hover": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "pane_accent_1": [
+      252,
+      252,
+      250,
+      255
+    ],
+    "pane_accent_2": [
+      137,
+      137,
+      137,
+      255
+    ],
+    "pane_accent_3": [
+      255,
+      239,
+      162,
+      255
+    ],
+    "close_icon_color": [
+      252,
+      252,
+      250,
+      255
+    ],
+    "button_background": [
+      82,
+      78,
+      86,
+      255
+    ],
+    "button_text": [
+      214,
+      214,
+      214,
+      255
+    ],
+    "button_disabled_background": [
+      38,
+      36,
+      40,
+      255
+    ],
+    "button_disabled_text": [
+      82,
+      80,
+      84,
+      255
+    ],
+    "button_border": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "button_disabled_border": [
+      54,
+      52,
+      56,
+      255
+    ],
+    "dialog_group_border": [
+      180,
+      176,
+      184,
+      255
+    ],
+    "dialog_button_divider": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "scrollbar_thumb": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "scrollbar_track": [
+      38,
+      36,
+      40,
+      255
+    ],
+    "primary_text": {
+      "color": [
+        252,
+        252,
+        250,
+        255
+      ],
+      "size": 14.0,
+      "family": "Proportional"
+    },
+    "secondary_text": {
+      "color": [
+        114,
+        112,
+        114,
+        255
+      ],
+      "size": 12.0,
+      "family": "Proportional"
+    },
+    "body_text": {
+      "color": [
+        252,
+        252,
+        250,
+        255
+      ],
+      "size": 14.0,
+      "family": "Proportional"
+    },
+    "menu_text": {
+      "color": [
+        186,
+        184,
+        188,
+        255
+      ],
+      "size": 12.5,
+      "family": "Proportional"
+    },
+    "menu_disabled_text": [
+      118,
+      116,
+      120,
+      255
+    ],
+    "menu_background": [
+      45,
+      42,
+      46,
+      255
+    ],
+    "menu_popup_background": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "menu_popup_border": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "menu_popup_border_width": 1.0,
+    "top_bar_divider": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "accent_1": [
+      255,
+      212,
+      70,
+      255
+    ],
+    "accent_2": [
+      223,
+      128,
+      76,
+      255
+    ],
+    "accent_3": [
+      255,
+      190,
+      72,
+      255
+    ],
+    "chart_information_primary_text": {
+      "color": [
+        252,
+        252,
+        250,
+        255
+      ],
+      "size": 14.0,
+      "family": "Proportional"
+    },
+    "chart_information_secondary_text": {
+      "color": [
+        255,
+        216,
+        102,
+        255
+      ],
+      "size": 12.5,
+      "family": "Proportional"
+    },
+    "status_background": [
+      45,
+      42,
+      46,
+      255
+    ],
+    "status_height": 8.0,
+    "status_text": {
+      "color": [
+        132,
+        130,
+        115,
+        255
+      ],
+      "size": 11.0,
+      "family": "Proportional"
+    },
+    "status_separator": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "tab_base": [
+      45,
+      42,
+      46,
+      255
+    ],
+    "tab_bottom": [
+      71,
+      58,
+      20,
+      255
+    ],
+    "tab_bottom_height": 1.0,
+    "tab_active_text": {
+      "color": [
+        255,
+        216,
+        102,
+        255
+      ],
+      "size": 13.0,
+      "family": "Proportional"
+    },
+    "tab_inactive_text": {
+      "color": [
+        114,
+        112,
+        114,
+        255
+      ],
+      "size": 13.0,
+      "family": "Proportional"
+    },
+    "tab_selected": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "tab_hover": [
+      54,
+      52,
+      56,
+      255
+    ],
+    "tab_separator": [
+      30,
+      28,
+      32,
+      255
+    ],
+    "tab_close_background": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "tab_close": [
+      252,
+      252,
+      250,
+      255
+    ],
+    "tab_inactive_close": [
+      114,
+      112,
+      114,
+      255
+    ],
+    "tab_dirty": [
+      255,
+      115,
+      147,
+      255
+    ],
+    "appearance_nav_background": [
+      45,
+      42,
+      46,
+      255
+    ],
+    "appearance_nav_selected": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "appearance_nav_hover": [
+      54,
+      52,
+      56,
+      255
+    ],
+    "appearance_nav_active_text": {
+      "color": [
+        255,
+        216,
+        102,
+        255
+      ],
+      "size": 14.0,
+      "family": "Proportional"
+    },
+    "appearance_nav_inactive_text": {
+      "color": [
+        166,
+        166,
+        166,
+        255
+      ],
+      "size": 14.0,
+      "family": "Proportional"
+    },
+    "snaps": [
+      {
+        "fill": [
+          253,
+          74,
+          74,
+          255
+        ],
+        "status_text": [
+          239,
+          59,
+          59,
+          255
+        ]
+      },
+      {
+        "fill": [
+          106,
+          132,
+          242,
+          255
+        ],
+        "status_text": [
+          69,
+          115,
+          214,
+          255
+        ]
+      },
+      {
+        "fill": [
+          190,
+          157,
+          242,
+          255
+        ],
+        "status_text": [
+          154,
+          118,
+          196,
+          255
+        ]
+      },
+      {
+        "fill": [
+          255,
+          216,
+          102,
+          255
+        ],
+        "status_text": [
+          180,
+          148,
+          68,
+          255
+        ]
+      },
+      {
+        "fill": [
+          255,
+          130,
+          160,
+          255
+        ],
+        "status_text": [
+          196,
+          88,
+          120,
+          255
+        ]
+      },
+      {
+        "fill": [
+          252,
+          152,
+          103,
+          255
+        ],
+        "status_text": [
+          196,
+          112,
+          72,
+          255
+        ]
+      },
+      {
+        "fill": [
+          111,
+          236,
+          215,
+          255
+        ],
+        "status_text": [
+          54,
+          209,
+          196,
+          255
+        ]
+      },
+      {
+        "fill": [
+          169,
+          220,
+          118,
+          255
+        ],
+        "status_text": [
+          108,
+          156,
+          72,
+          255
+        ]
+      },
+      {
+        "fill": [
+          138,
+          136,
+          140,
+          255
+        ],
+        "status_text": [
+          88,
+          86,
+          90,
+          255
+        ]
+      },
+      {
+        "fill": [
+          252,
+          252,
+          250,
+          255
+        ],
+        "status_text": [
+          114,
+          112,
+          114,
+          255
+        ]
+      }
+    ],
+    "snap_border": [
+      22,
+      20,
+      24,
+      255
+    ],
+    "snap_border_width": 2.0,
+    "recent_title": [
+      204,
+      204,
+      204,
+      255
+    ],
+    "recent_link": [
+      75,
+      156,
+      245,
+      255
+    ],
+    "recent_path": [
+      136,
+      136,
+      136,
+      255
+    ],
+    "home_title": {
+      "color": [
+        114,
+        112,
+        114,
+        255
+      ],
+      "size": 18.0,
+      "family": "Proportional"
+    },
+    "home_subtitle": {
+      "color": [
+        114,
+        112,
+        114,
+        255
+      ],
+      "size": 12.5,
+      "family": "Proportional"
+    },
+    "recent_heading": {
+      "color": [
+        252,
+        252,
+        250,
+        255
+      ],
+      "size": 18.0,
+      "family": "Proportional"
+    },
+    "recent_name": {
+      "color": [
+        120,
+        220,
+        232,
+        255
+      ],
+      "size": 12.5,
+      "family": "Proportional"
+    },
+    "recent_location": {
+      "color": [
+        114,
+        112,
+        114,
+        255
+      ],
+      "size": 12.5,
+      "family": "Proportional"
+    },
+    "recent_border": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "chart_information_fill": [
+      64,
+      62,
+      65,
+      255
+    ],
+    "chart_information_border": [
+      92,
+      87,
+      74,
+      180
+    ],
+    "field_background": [
+      68,
+      68,
+      68,
+      255
+    ],
+    "field_text": [
+      252,
+      252,
+      250,
+      255
+    ],
+    "field_border": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "font_scale_percent": 95.0
+  },
+  "waveform_background": [
+    45,
+    42,
+    46,
+    220
+  ],
+  "waveform_foreground": [
+    169,
+    220,
+    118,
+    230
+  ],
+  "waveform_foreground_width_percent": 75.0,
+  "waveform_filter": [
+    255,
+    97,
+    136,
+    130
+  ],
+  "waveform_channel_gap": 42.0,
+  "waveform_shape": "rectified",
+  "waveform_luminance": "uniform",
+  "waveform_antialiasing": 3,
+  "note_fallback": [
+    38,
+    36,
+    40,
+    255
+  ],
+  "note_fallback_width_percent": 100.0,
+  "beat_line": {
+    "color": [
+      120,
+      220,
+      232,
+      120
+    ],
+    "gap": 3.0,
+    "thickness": 1.0,
+    "dot_length": 1.0,
+    "width_percent": 100.0
+  },
+  "subbeat_line": {
+    "color": [
+      114,
+      112,
+      114,
+      110
+    ],
+    "gap": 3.0,
+    "thickness": 1.0,
+    "dot_length": 1.0,
+    "width_percent": 100.0
+  },
+  "pause_section": [
+    171,
+    157,
+    242,
+    64
+  ],
+  "pause_section_width_percent": 100.0,
+  "background": [
+    30,
+    28,
+    32,
+    255
+  ],
+  "cursor_line": [
+    255,
+    216,
+    102,
+    210
+  ],
+  "cursor_line_width": 0.5,
+  "cursor_line_width_percent": 100.0,
+  "cursor_line_visible": true,
+  "pane_active": [
+    64,
+    62,
+    65,
+    255
+  ],
+  "pane_inactive": [
+    45,
+    42,
+    46,
+    255
+  ],
+  "pane_highlight": [
+    255,
+    216,
+    102,
+    255
+  ],
+  "pane_divider": [
+    73,
+    71,
+    74,
+    255
+  ],
+  "pane_divider_width": 2.0,
+  "pane_header_line": [
+    114,
+    112,
+    114,
+    255
+  ],
+  "pane_header_line_width": 1.0,
+  "float_pane_border": [
+    255,
+    216,
+    102,
+    255
+  ],
+  "float_pane_border_width": 2.0,
+  "float_pane_border_radius": 6.0,
+  "pane_button_background": [
+    30,
+    28,
+    32,
+    255
+  ],
+  "pane_button_active": [
+    255,
+    242,
+    217,
+    255
+  ],
+  "pane_button_inactive": [
+    114,
+    112,
+    114,
+    255
+  ],
+  "pane_title": {
+    "color": [
+      255,
+      216,
+      102,
+      255
+    ],
+    "inactive_color": [
+      114,
+      112,
+      114,
+      255
+    ],
+    "size": 13.0
+  },
+  "show_pane_headers": true,
+  "classic_progress": {
+    "border": [
+      114,
+      112,
+      114,
+      255
+    ],
+    "border_width": 1.0,
+    "time_line": [
+      120,
+      220,
+      232,
+      255
+    ],
+    "time_line_width": 1.0,
+    "gap": 15.0,
+    "width": 22.0
+  },
+  "arrow_vortex_progress": {
+    "width": 31.0,
+    "gap": 15.0,
+    "border": [
+      73,
+      71,
+      74,
+      255
+    ],
+    "background": [
+      30,
+      28,
+      32,
+      255
+    ],
+    "cursor_line": [
+      255,
+      216,
+      102,
+      255
+    ],
+    "cursor_line_width": 2.0,
+    "active_region": [
+      64,
+      62,
+      65,
+      140
+    ]
+  },
+  "selection_region": {
+    "border": [
+      255,
+      97,
+      136,
+      255
+    ],
+    "background": [
+      171,
+      157,
+      242,
+      255
+    ],
+    "transparency_percent": 72
+  },
+  "drag_selection": {
+    "border": [
+      255,
+      97,
+      136,
+      255
+    ],
+    "background": [
+      120,
+      220,
+      232,
+      255
+    ],
+    "transparency_percent": 86
+  }
+}

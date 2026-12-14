@@ -1,0 +1,85 @@
+name: Windows release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked --bin ddream-plus
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $name = "ddream-plus-$version-windows-x64"
+          $source = "ddream-plus-$version-source"
+          New-Item -ItemType Directory -Force $name | Out-Null
+          Copy-Item target/release/ddream-plus.exe $name/
+          Copy-Item -Recurse Noteskins $name/Noteskins
+          Copy-Item -Recurse graphics $name/graphics
+          Copy-Item -Recurse sounds $name/sounds
+          $required = @(
+            "Noteskins/dance/Delta/NoteSkin.lua",
+            "Noteskins/dance/default/NoteSkin.lua",
+            "Noteskins/dance/cirx/NoteSkin.lua",
+            "Noteskins/dance/periwinkle-inf-flash/NoteSkin.lua",
+            "Noteskins/dance/standard-note/NoteSkin.lua",
+            "graphics/common/judgement.png",
+            "sounds/beattick.wav",
+            "sounds/notetick.wav"
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path (Join-Path $name $path))) {
+              throw "Windows zip is missing $path"
+            }
+          }
+          Copy-Item LICENSE, ATTRIBUTION.md, README.md, BUILDING.md $name/
+          New-Item -ItemType Directory -Force "$name/licenses" | Out-Null
+          Copy-Item licenses/LGPL-3.0.txt "$name/licenses/"
+          Copy-Item vendor/minacalc/LICENSE "$name/MINACALC-LICENSE.txt"
+          Copy-Item Noteskins/LICENSE "$name/Noteskins/LICENSE"
+          Compress-Archive -Path $name -DestinationPath "$name.zip" -Force
+          git archive --format=zip --prefix="$source/" -o "$source.zip" HEAD
+          echo "PACKAGE_NAME=$name" >> $env:GITHUB_ENV
+          echo "SOURCE_NAME=$source" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE_NAME }}
+          path: |
+            ${{ env.PACKAGE_NAME }}.zip
+            ${{ env.SOURCE_NAME }}.zip
+          if-no-files-found: error
+
+      - name: Attach zip to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.PACKAGE_NAME }}.zip
+            ${{ env.SOURCE_NAME }}.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
