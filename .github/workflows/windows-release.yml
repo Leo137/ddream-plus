@@ -2,13 +2,12 @@ name: Windows release
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "v*"
   pull_request:
   push:
     branches:
       - master
+    tags:
+      - "v*"
 
 permissions:
   contents: write
