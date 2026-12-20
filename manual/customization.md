@@ -2,7 +2,7 @@
 
 ## Options
 
-The Editor page is how charting behaves. The Noteskins page is the note graphics, described below. The page is split into sections.
+The Editor page is how charting behaves. The Noteskins page is the note graphics, described below. **Judgement Graphics** is the judgement pack. The page is split into sections.
 
 **Workspace** is the layout a file opens with. **Single pane mode** keeps one difficulty open at a time. Launching another one replaces the pane you already have. **Starting zoom**, **Starting note size**, **Starting receptor height**, and **Default open width** are what a file opens with. **Starting song volume** is the music volume when the program starts. **Undocked grid** is the Shift snap for a floating pane.
 
@@ -51,3 +51,11 @@ Waveform Layer also sets how the wave is drawn. **Shape** is Rectified, which mi
 **Receptor opacity** and **Receptor tap explosions** are how solid the receptors and the tap flashes are. **Disable lift animations** keeps a lift on its first frame. **Render fake notes style** is a circled F, or a faded note. **Opacity level** is how faded, and it only applies to the faded style.
 
 **Use noteskin defaults** draws hold bodies the way that noteskin asks. Uncheck it to set where the body starts after the head and where it stops before the tail, for every noteskin.
+
+## Judgement Graphics
+
+**Options → Judgement Graphics** picks the judgement shown while a chart plays. The list is the packs in a `Judgements` folder beside the program. Put a pack in its own folder there and it shows up in the list. The default pack is **Default**.
+
+Each pack holds one sheet. The file name carries the grid: `1x6` is six judgments stacked in one column, Marvelous at the top and Miss at the bottom. `2x6` puts two images on every row. **Graphic** picks the row; the default is Marvelous, row 0, column 0. **Column** appears when the sheet has more than one image on a row.
+
+**Opacity**, **Offset X**, and **Offset Y** change how solid the graphic is and where it sits, relative to its usual place. **JudgementCommand** is an actor command in the same form as Etterna `metrics.ini` Judgment commands, such as `JudgmentW1Command`.

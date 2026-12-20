@@ -34,6 +34,7 @@ pub mod generate_chordstream;
 pub mod generate_mines;
 pub mod hold_retract_extend;
 pub mod input;
+pub mod judgement;
 pub mod logo;
 pub mod manual;
 pub mod model;

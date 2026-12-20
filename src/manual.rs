@@ -938,7 +938,13 @@ mod tests {
         assert!(titles.contains(&"Customization"));
         assert!(titles.contains(&"Extra"));
         let customization = &SECTIONS[at("Customization")].markdown;
-        for word in ["Options", "Hotkeys", "Appearance", "Noteskins"] {
+        for word in [
+            "Options",
+            "Hotkeys",
+            "Appearance",
+            "Noteskins",
+            "Judgement Graphics",
+        ] {
             assert!(customization.contains(word), "{word}");
         }
         let speed = SECTIONS[at("Speed and pauses")].markdown.to_lowercase();

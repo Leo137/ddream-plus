@@ -34,6 +34,86 @@ pub fn bundled_noteskins_root() -> PathBuf {
     manifest_dir().join("Noteskins")
 }
 
+/// Judgement packs shipped beside the editor.
+pub fn bundled_judgements_root() -> PathBuf {
+    manifest_dir().join("Judgements")
+}
+
+const JUDGEMENT_DIR_NAMES: &[&str] = &["Judgements", "judgements", "Judgments", "judgments"];
+
+/// Resolve every judgement tree the editor should scan.
+///
+/// The installed tree beside the executable is used alone when present, so
+/// removing a pack from that folder also removes it from Options. The crate
+/// `Judgements/` copy is only a fallback for `cargo run` when no runtime tree
+/// exists.
+pub fn judgement_search_roots() -> Vec<PathBuf> {
+    let mut env_roots = Vec::new();
+    if let Some(path) = std::env::var_os("DDREAM_JUDGEMENTS_DIR") {
+        env_roots.push(PathBuf::from(path));
+    }
+    let mut exe_roots = Vec::new();
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(directory) = executable.parent() {
+            push_judgement_dir_names(&mut exe_roots, directory);
+            push_judgement_dir_names(&mut exe_roots, &directory.join("assets"));
+        }
+    }
+    let mut cwd_roots = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        push_judgement_dir_names(&mut cwd_roots, &cwd);
+    }
+    for group in [env_roots, exe_roots, cwd_roots] {
+        let found = unique_judgement_trees(group);
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    unique_judgement_trees(vec![bundled_judgements_root()])
+}
+
+fn unique_judgement_trees(candidates: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::BTreeSet::new();
+    candidates
+        .into_iter()
+        .filter_map(|path| path.canonicalize().ok().or(Some(path)))
+        .filter(|path| is_judgements_tree(path))
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
+}
+
+fn push_judgement_dir_names(candidates: &mut Vec<PathBuf>, parent: &Path) {
+    for name in JUDGEMENT_DIR_NAMES {
+        candidates.push(parent.join(name));
+    }
+}
+
+fn is_judgements_tree(path: &Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    std::fs::read_dir(path).ok().is_some_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && std::fs::read_dir(entry.path()).ok().is_some_and(|files| {
+                    files.flatten().any(|file| {
+                        file.path().is_file()
+                            && file
+                                .path()
+                                .extension()
+                                .and_then(|extension| extension.to_str())
+                                .is_some_and(|extension| {
+                                    matches!(
+                                        extension.to_ascii_lowercase().as_str(),
+                                        "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif"
+                                    )
+                                })
+                    })
+                })
+        })
+    })
+}
+
 const NOTESKIN_DIR_NAMES: &[&str] = &["NoteSkins", "Noteskins", "noteskins"];
 
 /// Resolve every noteskin tree the editor should scan.
@@ -183,6 +263,15 @@ mod tests {
         )
         .unwrap();
         assert!(!is_graphics_root(&removed_notes));
+    }
+
+    #[test]
+    fn discovers_the_shipped_judgement_tree() {
+        let roots = judgement_search_roots();
+        assert!(
+            roots.iter().any(|root| root.join("default").is_dir()),
+            "missing bundled Judgements in {roots:?}"
+        );
     }
 
     #[test]

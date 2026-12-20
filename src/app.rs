@@ -44,6 +44,9 @@ use crate::etterna_noteskin::{
 };
 use crate::goto::{go_to_sample, parse_go_to};
 use crate::input::{self, Action, KeyChord};
+use crate::judgement::{
+    judgement_pack_names, resolve_pack_name, JudgementGraphicsOptions, JUDGEMENT_LABELS,
+};
 use crate::model::{
     apply_lane_map, chart_row_allows_placement, identity_permutation_digits, permutation_lane_map,
     random_permutation_digits, turn_lane_map,     BpmSegment, Chart, DelaySegment, Difficulty, DisplayBpm, FakeRegion, LabelSegment, Note,
@@ -1388,6 +1391,9 @@ struct EditorOptions {
     /// Lift notes draw only their first animation frame.
     #[serde(default)]
     disable_lift_animations: bool,
+    /// Judgement pack, graphic cell, opacity, offset, and JudgmentCommand.
+    #[serde(default)]
+    judgement_graphics: JudgementGraphicsOptions,
     /// Per-action key chords. Missing actions fall back to built-in defaults;
     /// an empty list means the action has no hotkey.
     #[serde(default)]
@@ -3795,6 +3801,7 @@ impl Default for EditorOptions {
             receptor_tap_explosion_opacity: default_receptor_tap_explosion_opacity(),
             receptor_opacity: default_receptor_opacity(),
             disable_lift_animations: false,
+            judgement_graphics: JudgementGraphicsOptions::default(),
             hotkeys: input::default_bindings(),
             show_msd_rating_feedback: false,
             chart_info_simplified: false,
@@ -4551,6 +4558,7 @@ impl EditorOptions {
             options.receptor_tap_explosion_opacity = default_receptor_tap_explosion_opacity();
         }
         options.receptor_opacity = options.receptor_opacity.min(100);
+        options.judgement_graphics = options.judgement_graphics.sanitized();
         options.snow_opacity = options.snow_opacity.min(100);
         options.ambient_effect_speed = options
             .ambient_effect_speed
@@ -4717,6 +4725,8 @@ struct Preferences {
     receptor_opacity: u8,
     #[serde(default)]
     disable_lift_animations: bool,
+    #[serde(default)]
+    judgement_graphics: JudgementGraphicsOptions,
     show_msd_rating_feedback: bool,
     /// Width of the sync pane when a song opens, and of the first level pane.
     #[serde(default = "default_open_pane_width")]
@@ -4858,6 +4868,7 @@ impl Preferences {
             receptor_tap_explosion_opacity: options.receptor_tap_explosion_opacity,
             receptor_opacity: options.receptor_opacity,
             disable_lift_animations: options.disable_lift_animations,
+            judgement_graphics: options.judgement_graphics.clone(),
             show_msd_rating_feedback: options.show_msd_rating_feedback,
             default_open_pane_width: options.default_open_pane_width,
             undocked_pane_grid_px: options.undocked_pane_grid_px,
@@ -4930,6 +4941,7 @@ impl Preferences {
         options.receptor_tap_explosion_opacity = self.receptor_tap_explosion_opacity;
         options.receptor_opacity = self.receptor_opacity;
         options.disable_lift_animations = self.disable_lift_animations;
+        options.judgement_graphics = self.judgement_graphics.clone();
         options.show_msd_rating_feedback = self.show_msd_rating_feedback;
         options.default_open_pane_width = self.default_open_pane_width;
         options.undocked_pane_grid_px = self.undocked_pane_grid_px;
@@ -6340,6 +6352,7 @@ struct SongSession {
     song_background: Option<SongBackground>,
     combo: u32,
     judgement_until: Option<Instant>,
+    judgement_started: Option<Instant>,
     receptor_glow_until: Option<Instant>,
     hit_lanes: BTreeSet<usize>,
     receptor_bursts: Vec<LaneExplosions>,
@@ -6448,6 +6461,7 @@ struct LaneExplosions {
 struct PreviewFeedback {
     combo: u32,
     judgement_until: Option<Instant>,
+    judgement_started: Option<Instant>,
     receptor_glow_until: Option<Instant>,
     hit_lanes: BTreeSet<usize>,
     bursts: Vec<LaneExplosions>,
@@ -6519,15 +6533,17 @@ enum ChartInfoPane {
 enum OptionsPane {
     Editor,
     Noteskins,
+    JudgementGraphics,
 }
 
 impl OptionsPane {
-    const ALL: [Self; 2] = [Self::Editor, Self::Noteskins];
+    const ALL: [Self; 3] = [Self::Editor, Self::Noteskins, Self::JudgementGraphics];
 
     fn label(self) -> &'static str {
         match self {
             Self::Editor => "Editor",
             Self::Noteskins => "Noteskins",
+            Self::JudgementGraphics => "Judgement Graphics",
         }
     }
 }
@@ -7061,6 +7077,7 @@ pub struct EditorApp {
     hud_notes: Vec<HudNote>,
     combo: u32,
     judgement_until: Option<Instant>,
+    judgement_started: Option<Instant>,
     receptor_glow_until: Option<Instant>,
     hit_lanes: BTreeSet<usize>,
     receptor_bursts: Vec<LaneExplosions>,
@@ -7758,6 +7775,7 @@ impl EditorApp {
             hud_notes: Vec::new(),
             combo: 0,
             judgement_until: None,
+            judgement_started: None,
             receptor_glow_until: None,
             hit_lanes: BTreeSet::new(),
             receptor_bursts: Vec::new(),
@@ -7863,6 +7881,10 @@ impl EditorApp {
             .set_noteskins(app.editor_options.noteskins.clone());
         app.apply_hold_body_draw_options();
         app.apply_lift_animation_option();
+        app.assets.set_judgement_pack(
+            &cc.egui_ctx,
+            &app.editor_options.judgement_graphics.pack,
+        );
         app.saved_editor_options = loaded_options.sanitized();
         if let Some(folder) = Self::folder_to_reopen(&app.recent_folders) {
             app.open_folder(folder.to_path_buf());
@@ -7982,6 +8004,7 @@ impl EditorApp {
         self.first_level_receptors_placed = false;
         self.combo = 0;
         self.judgement_until = None;
+        self.judgement_started = None;
         self.receptor_glow_until = None;
         self.hit_lanes.clear();
         self.receptor_bursts.clear();
@@ -10053,6 +10076,7 @@ impl EditorApp {
             },
             combo: std::mem::take(&mut self.combo),
             judgement_until: self.judgement_until.take(),
+            judgement_started: self.judgement_started.take(),
             receptor_glow_until: self.receptor_glow_until.take(),
             hit_lanes: std::mem::take(&mut self.hit_lanes),
             receptor_bursts: std::mem::take(&mut self.receptor_bursts),
@@ -10099,6 +10123,7 @@ impl EditorApp {
         self.refresh_bg_player();
         self.combo = session.combo;
         self.judgement_until = session.judgement_until;
+        self.judgement_started = session.judgement_started;
         self.receptor_glow_until = session.receptor_glow_until;
         self.hit_lanes = session.hit_lanes;
         self.receptor_bursts = session.receptor_bursts;
@@ -26201,10 +26226,16 @@ self.document.is_some(), egui::Button::new("Properties…"))
             let center_x = left + field_width * 0.5;
             let (judgement_y, combo_y) =
                 Self::judgement_and_combo_y(receptor_y, lane_width, self.reverse_scroll);
+            let elapsed = feedback
+                .and_then(|feedback| feedback.judgement_started)
+                .map(|started| started.elapsed().as_secs_f32())
+                .unwrap_or(0.0);
             self.assets.paint_judgement(
                 painter,
                 Pos2::new(center_x, judgement_y),
                 lane_width * 3.1,
+                &self.editor_options.judgement_graphics,
+                elapsed,
             );
             let combo = feedback.map(|feedback| feedback.combo).unwrap_or(0);
             if combo > 0 {
@@ -33804,7 +33835,17 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if judging && settings.show_judgement && judgement_visible {
             let center_x = left + lane_width * lanes as f32 * 0.5;
             let (judgement_y, combo_y) = Self::judgement_and_combo_y(receptor_y, lane_width, reverse_scroll);
-            self.assets.paint_judgement(painter, Pos2::new(center_x, judgement_y), lane_width * 3.1);
+            let elapsed = feedback
+                .and_then(|feedback| feedback.judgement_started)
+                .map(|started| started.elapsed().as_secs_f32())
+                .unwrap_or(0.0);
+            self.assets.paint_judgement(
+                painter,
+                Pos2::new(center_x, judgement_y),
+                lane_width * 3.1,
+                &self.editor_options.judgement_graphics,
+                elapsed,
+            );
             let combo = feedback.map(|feedback| feedback.combo).unwrap_or(0);
             if combo > 0 {
                 self.assets.paint_combo(painter, Pos2::new(center_x, combo_y), combo, lane_width * 0.72);
@@ -38659,6 +38700,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 .set_noteskins(self.editor_options.noteskins.clone());
             self.apply_hold_body_draw_options();
             self.apply_lift_animation_option();
+            self.assets
+                .set_judgement_pack(ctx, &self.editor_options.judgement_graphics.pack);
             self.apply_starting_song_volume();
             self.reload_assist_sounds();
             self.persist_editor_options_if_changed();
@@ -40037,6 +40080,193 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         self.persist_editor_options_if_changed();
                     }
                 }
+                OptionsPane::JudgementGraphics => {
+                    self.draw_judgement_graphics_options(ui);
+                }
+        }
+    }
+
+    fn draw_judgement_graphics_options(&mut self, ui: &mut egui::Ui) {
+        let grid = |id: &str| {
+            egui::Grid::new(id)
+                .num_columns(2)
+                .min_col_width(0.0)
+                .spacing(OPTIONS_GRID_SPACING)
+        };
+        Self::appearance_window_label(
+            ui,
+            "Choose a judgement pack from the Judgements folder beside the program.",
+        );
+        ui.add_space(4.0);
+        let names = judgement_pack_names();
+        let current = resolve_pack_name(&self.editor_options.judgement_graphics.pack);
+        if current != self.editor_options.judgement_graphics.pack {
+            self.editor_options.judgement_graphics.pack = current.clone();
+        }
+        self.assets
+            .set_judgement_pack(ui.ctx(), &self.editor_options.judgement_graphics.pack);
+        let rows = self.assets.judgement_rows().max(1);
+        let columns = self.assets.judgement_columns().max(1);
+        self.editor_options.judgement_graphics.row = self
+            .editor_options
+            .judgement_graphics
+            .row
+            .min((rows.saturating_sub(1)) as u8);
+        self.editor_options.judgement_graphics.column = self
+            .editor_options
+            .judgement_graphics
+            .column
+            .min((columns.saturating_sub(1)) as u8);
+        let mut changed = false;
+        grid("judgement_graphics_options").show(ui, |ui| {
+            Self::editor_options_label(ui, "Judgement");
+            Self::appearance_row_control_scope(ui, |ui| {
+                egui::ComboBox::from_id_salt("judgement_pack")
+                    .selected_text(&current)
+                    .width(OPTIONS_CONTROL_SIZE[0])
+                    .show_ui(ui, |ui| {
+                        for name in &names {
+                            if ui
+                                .selectable_label(*name == current, name)
+                                .clicked()
+                                && *name != current
+                            {
+                                self.editor_options.judgement_graphics.pack = name.clone();
+                                changed = true;
+                            }
+                        }
+                    });
+            });
+            ui.end_row();
+
+            let row = usize::from(self.editor_options.judgement_graphics.row);
+            let graphic_label = JUDGEMENT_LABELS
+                .get(row)
+                .copied()
+                .unwrap_or("Marvelous");
+            Self::editor_options_label(ui, "Graphic");
+            Self::appearance_row_control_scope(ui, |ui| {
+                egui::ComboBox::from_id_salt("judgement_graphic")
+                    .selected_text(graphic_label)
+                    .width(OPTIONS_CONTROL_SIZE[0])
+                    .show_ui(ui, |ui| {
+                        for (index, label) in JUDGEMENT_LABELS.iter().enumerate().take(rows) {
+                            if ui
+                                .selectable_label(index == row, *label)
+                                .clicked()
+                                && index != row
+                            {
+                                self.editor_options.judgement_graphics.row = index as u8;
+                                changed = true;
+                            }
+                        }
+                    });
+            });
+            ui.end_row();
+
+            if columns > 1 {
+                Self::editor_options_label(ui, "Column");
+                let column = self.editor_options.judgement_graphics.column;
+                Self::appearance_row_control_scope(ui, |ui| {
+                    egui::ComboBox::from_id_salt("judgement_column")
+                        .selected_text(format!("Column {column}"))
+                        .width(OPTIONS_CONTROL_SIZE[0])
+                        .show_ui(ui, |ui| {
+                            for index in 0..columns {
+                                let label = format!("Column {index}");
+                                if ui
+                                    .selectable_label(usize::from(column) == index, &label)
+                                    .clicked()
+                                    && usize::from(column) != index
+                                {
+                                    self.editor_options.judgement_graphics.column = index as u8;
+                                    changed = true;
+                                }
+                            }
+                        });
+                });
+                ui.end_row();
+            }
+
+            Self::editor_options_label(ui, "Opacity");
+            if Self::appearance_row_control_add_sized(
+                ui,
+                OPTIONS_CONTROL_SIZE,
+                egui::Slider::new(&mut self.editor_options.judgement_graphics.opacity, 0..=100)
+                    .suffix("%"),
+            )
+            .on_hover_text("How solid the judgement graphic is. 100 is fully opaque.")
+            .changed()
+            {
+                changed = true;
+            }
+            ui.end_row();
+
+            Self::editor_options_label(ui, "Offset X");
+            if Self::appearance_row_control_add_sized(
+                ui,
+                OPTIONS_CONTROL_SIZE,
+                egui::DragValue::new(&mut self.editor_options.judgement_graphics.offset_x)
+                    .range(-400.0..=400.0)
+                    .speed(1.0)
+                    .suffix(" px"),
+            )
+            .on_hover_text("Moves the judgement left or right from its usual place.")
+            .changed()
+            {
+                changed = true;
+            }
+            ui.end_row();
+
+            Self::editor_options_label(ui, "Offset Y");
+            if Self::appearance_row_control_add_sized(
+                ui,
+                OPTIONS_CONTROL_SIZE,
+                egui::DragValue::new(&mut self.editor_options.judgement_graphics.offset_y)
+                    .range(-400.0..=400.0)
+                    .speed(1.0)
+                    .suffix(" px"),
+            )
+            .on_hover_text("Moves the judgement up or down from its usual place.")
+            .changed()
+            {
+                changed = true;
+            }
+            ui.end_row();
+        });
+        ui.add_space(8.0);
+        Self::appearance_window_label(ui, "Preview");
+        self.assets.preview_judgement(
+            ui,
+            self.editor_options.judgement_graphics.row,
+            self.editor_options.judgement_graphics.column,
+            ui.available_width().min(280.0),
+        );
+        ui.add_space(8.0);
+        Self::appearance_window_label(ui, "JudgementCommand");
+        ui.label(
+            "Actor commands in the same form as Etterna metrics.ini Judgment commands.",
+        );
+        if ui
+            .add(
+                egui::TextEdit::multiline(&mut self.editor_options.judgement_graphics.command)
+                    .desired_width(ui.available_width())
+                    .desired_rows(4)
+                    .font(egui::TextStyle::Monospace),
+            )
+            .changed()
+        {
+            changed = true;
+        }
+        if ui.button("Restore default command").clicked() {
+            self.editor_options.judgement_graphics.command =
+                crate::judgement::DEFAULT_JUDGEMENT_COMMAND.to_owned();
+            changed = true;
+        }
+        if changed {
+            self.assets
+                .set_judgement_pack(ui.ctx(), &self.editor_options.judgement_graphics.pack);
+            self.persist_editor_options_if_changed();
         }
     }
 
@@ -48949,6 +49179,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         hit_notes: u32,
         latest_lanes: BTreeSet<usize>,
         bursts: &[(usize, NoteKind)],
+        judgement_hold: Duration,
     ) {
         if !bursts.is_empty() {
             let now = Instant::now();
@@ -48969,7 +49200,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             feedback.combo = feedback.combo.saturating_add(hit_notes);
             feedback.hit_lanes = latest_lanes;
             let now = Instant::now();
-            feedback.judgement_until = Some(now + Duration::from_millis(420));
+            feedback.judgement_started = Some(now);
+            feedback.judgement_until = Some(now + judgement_hold);
             feedback.receptor_glow_until = Some(now + Duration::from_millis(140));
         }
     }
@@ -49117,9 +49349,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 crossed.push((index, hit_notes, latest_lanes, bursts));
             }
         }
+        let judgement_hold = self.editor_options.judgement_graphics.hold_duration();
         for (index, hit_notes, latest_lanes, bursts) in crossed {
             let feedback = self.preview_feedback.entry(index).or_default();
-            Self::apply_chart_feedback(feedback, hit_notes, latest_lanes, &bursts);
+            Self::apply_chart_feedback(feedback, hit_notes, latest_lanes, &bursts, judgement_hold);
         }
         if let Some(index) = active_chart {
             if let Some(feedback) = self.preview_feedback.get(&index) {
@@ -49127,6 +49360,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 self.hit_lanes.clone_from(&feedback.hit_lanes);
                 self.receptor_bursts.clone_from(&feedback.bursts);
                 self.judgement_until = feedback.judgement_until;
+                self.judgement_started = feedback.judgement_started;
                 self.receptor_glow_until = feedback.receptor_glow_until;
             }
         }
@@ -57407,6 +57641,32 @@ mod tests {
         assert!(options.disable_lift_animations);
     }
 
+    fn judgement_graphics_defaults_and_round_trip_through_preferences() {
+        let defaults = EditorOptions::default().judgement_graphics;
+        assert_eq!(defaults.pack, "Default");
+        assert_eq!(defaults.row, 0);
+        assert_eq!(defaults.column, 0);
+        assert_eq!(defaults.opacity, 100);
+        assert_eq!(defaults.offset_x, 0.0);
+        assert_eq!(defaults.offset_y, 0.0);
+        assert!(defaults.command.contains("zoom,1.3"));
+        let missing = EditorApp::parse_preferences("{}").unwrap();
+        assert_eq!(missing.judgement_graphics.pack, "Default");
+        let stored = EditorApp::parse_preferences(
+            r#"{"judgement_graphics":{"pack":"boom","row":2,"column":1,"opacity":40,"offset_x":12.0,"offset_y":-8.0,"command":"diffusealpha,1"}}"#,
+        )
+        .unwrap();
+        assert_eq!(stored.judgement_graphics.pack, "boom");
+        assert_eq!(stored.judgement_graphics.row, 2);
+        assert_eq!(stored.judgement_graphics.column, 1);
+        assert_eq!(stored.judgement_graphics.opacity, 40);
+        let mut options = EditorOptions::default();
+        stored.apply_to(&mut options);
+        assert_eq!(options.judgement_graphics.pack, "boom");
+        assert_eq!(options.judgement_graphics.opacity, 40);
+    }
+
+    #[test]
     fn receptor_opacity_round_trips_through_preferences_and_options_json() {
         assert_eq!(super::Preferences::default().receptor_opacity, 100);
         assert_eq!(EditorOptions::default().receptor_opacity, 100);
@@ -62040,7 +62300,10 @@ mod tests {
             .iter()
             .map(|pane| pane.label())
             .collect();
-        assert_eq!(option_labels, ["Editor", "Noteskins"]);
+        assert_eq!(
+            option_labels,
+            ["Editor", "Noteskins", "Judgement Graphics"]
+        );
 
         let mut seen = BTreeSet::new();
         for group in super::HotkeyGroup::ALL {

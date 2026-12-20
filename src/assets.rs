@@ -10,6 +10,7 @@ use crate::bundled_assets::{find_graphics_root, noteskin_search_roots};
 use crate::etterna_noteskin::{
     default_noteskin_selections, EtternaNoteskin, HoldBodyDrawOptions,
 };
+use crate::judgement::{load_judgement_graphic, JudgementGraphic, JudgementGraphicsOptions};
 
 struct SpriteSheet {
     texture: egui::TextureHandle,
@@ -64,7 +65,9 @@ pub struct DdreamAssets {
     root: Option<PathBuf>,
     noteskins: BTreeMap<String, String>,
     etterna_noteskin: RefCell<Option<EtternaNoteskin>>,
-    judgement: Option<SpriteSheet>,
+    judgement: Option<JudgementGraphic>,
+    judgement_fallback: Option<PathBuf>,
+    judgement_pack: String,
     combo_numbers: Option<SpriteSheet>,
     combo_label: Option<SpriteSheet>,
 }
@@ -80,15 +83,22 @@ impl DdreamAssets {
                 (!roots.is_empty()).then(|| EtternaNoteskin::new(roots)),
             ),
             judgement: None,
+            judgement_fallback: None,
+            judgement_pack: crate::judgement::DEFAULT_PACK.to_owned(),
             combo_numbers: None,
             combo_label: None,
         };
         let Some(root) = graphics_root else {
+            assets.judgement = load_judgement_graphic(ctx, &assets.judgement_pack, None);
             return assets;
         };
         let common = root.join("common");
-        assets.judgement =
-            SpriteSheet::load(ctx, "ddream-judgement", &common.join("judgement.png"), 1, 6).ok();
+        assets.judgement_fallback = Some(common.join("judgement.png"));
+        assets.judgement = load_judgement_graphic(
+            ctx,
+            &assets.judgement_pack,
+            assets.judgement_fallback.as_deref(),
+        );
         assets.combo_numbers = SpriteSheet::load(
             ctx,
             "ddream-combo-numbers",
@@ -297,20 +307,46 @@ impl DdreamAssets {
             .is_some_and(|skin| skin.hold_head_at_tail_when_reversed(lane))
     }
 
-    pub fn paint_judgement(&self, painter: &egui::Painter, center: Pos2, width: f32) {
-        let Some(sheet) = &self.judgement else {
+    pub fn set_judgement_pack(&mut self, ctx: &Context, pack: &str) {
+        if self.judgement_pack.eq_ignore_ascii_case(pack) && self.judgement.is_some() {
+            return;
+        }
+        self.judgement_pack = pack.to_owned();
+        self.judgement = load_judgement_graphic(ctx, pack, self.judgement_fallback.as_deref());
+    }
+
+    pub fn judgement_columns(&self) -> usize {
+        self.judgement
+            .as_ref()
+            .map(JudgementGraphic::columns)
+            .unwrap_or(1)
+    }
+
+    pub fn judgement_rows(&self) -> usize {
+        self.judgement
+            .as_ref()
+            .map(JudgementGraphic::rows)
+            .unwrap_or(6)
+    }
+
+    pub fn preview_judgement(&self, ui: &mut egui::Ui, row: u8, column: u8, max_width: f32) {
+        if let Some(graphic) = &self.judgement {
+            graphic.preview(ui, row, column, max_width);
+        }
+    }
+
+    pub fn paint_judgement(
+        &self,
+        painter: &egui::Painter,
+        center: Pos2,
+        width: f32,
+        options: &JudgementGraphicsOptions,
+        elapsed: f32,
+    ) {
+        let Some(graphic) = &self.judgement else {
             return;
         };
-        paint_rotated(
-            painter,
-            sheet,
-            center,
-            Vec2::new(width, width * 0.19),
-            0,
-            0,
-            0.0,
-            Color32::WHITE,
-        );
+        graphic.paint(painter, center, width, options, elapsed);
     }
 
     pub fn paint_combo(&self, painter: &egui::Painter, center: Pos2, combo: u32, height: f32) {

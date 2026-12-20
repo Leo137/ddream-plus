@@ -72,6 +72,7 @@ Etterna-compatible noteskins, HUD graphics, and assist tick sounds ship in
 this crate:
 
 - `Noteskins/common`, `Noteskins/dance`, `Noteskins/pump`, `Noteskins/kb7`
+- `Judgements/` — judgement packs, one folder per pack
 - `graphics/` — judgements, combo digits, lift frames, mines, and roll parts
 - `sounds/` — `beattick.wav`, `notetick.wav`
 
@@ -80,7 +81,7 @@ The bundled dance skins are Etterna `default`, Delta, `cirx`,
 not included. Drop those packs into `Noteskins/dance/` if their authors allow
 redistribution.
 
-`Noteskins` (or `NoteSkins`), `graphics`, and `sounds` are runtime directories.
+`Noteskins` (or `NoteSkins`), `Judgements`, `graphics`, and `sounds` are runtime directories.
 The editor loads `graphics` and `sounds` from beside the executable, then from
 the working directory. Replace files there and restart to change them — no
 rebuild is required. Drop new noteskin packs under `dance/`, `pump/`, or
