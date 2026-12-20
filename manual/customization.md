@@ -30,7 +30,7 @@ The Editor page is how charting behaves. The Noteskins page is the note graphics
 
 **Tools → Hotkeys** lists every command, in groups: File, Playback, Navigation, Editing, Sync, View, Comments, Note Layers, X-Mod, and Playlist mode.
 
-**Set** waits for a key, a wheel roll, or a mouse button. Wheel up, wheel down, middle click, and the side buttons on a mouse such as a Logitech G Pro X Superlight 2 can be bound, with Ctrl, Shift, and Alt as well. **Add** gives the command another binding. **Clear** removes one. Escape cancels a capture you have not finished. A row that says **also** is sharing that binding with another command. **Reset to defaults** puts only the keys back.
+**Set** waits for a key, a wheel roll, or a mouse button. The row changes to **Waiting for input…** and the button says **Listening**. Wheel up, wheel down, middle click, and the side buttons on a mouse such as a Logitech G Pro X Superlight 2 can be bound, with Ctrl, Shift, and Alt as well. **Add** does the same on a new row under that command. **Clear** removes one. Escape cancels a capture you have not finished. A row that says **also** is sharing that binding with another command. **Reset to defaults** puts only the keys back.
 
 Shift+`1` always places a mine in column 1. That key cannot be given to another command.
 

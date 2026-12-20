@@ -42930,6 +42930,20 @@ self.document.is_some(), egui::Button::new("Properties…"))
         self.status_message = format!("Loaded appearance {}", path.display());
     }
 
+    fn hotkey_capture_prompt() -> &'static str {
+        "Waiting for input…"
+    }
+
+    fn hotkey_binding_caption(chord: Option<&KeyChord>, capturing: bool) -> String {
+        if capturing {
+            Self::hotkey_capture_prompt().to_owned()
+        } else if let Some(chord) = chord {
+            chord.display()
+        } else {
+            "None".to_owned()
+        }
+    }
+
     fn draw_hotkey_rows(
         &mut self,
         ui: &mut egui::Ui,
@@ -42962,14 +42976,24 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let label_width = widest.ceil().min(ui.available_width() * 0.42).max(80.0);
         let chord_width = ui
             .fonts(|fonts| {
-                fonts
+                let font = egui::TextStyle::Monospace.resolve(ui.style());
+                let binding = fonts
                     .layout_no_wrap(
                         "Ctrl+Shift+Backspace".to_owned(),
-                        egui::TextStyle::Monospace.resolve(ui.style()),
+                        font.clone(),
                         text_color,
                     )
                     .size()
-                    .x
+                    .x;
+                let waiting = fonts
+                    .layout_no_wrap(
+                        Self::hotkey_capture_prompt().to_owned(),
+                        font,
+                        text_color,
+                    )
+                    .size()
+                    .x;
+                binding.max(waiting)
             })
             .min(ui.available_width() - label_width - 120.0)
             .max(60.0);
@@ -43014,9 +43038,23 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         );
                     };
                     if chords.is_empty() {
+                        let capturing_this = capturing == Some((*action, 0));
                         ui.horizontal(|ui| {
-                            chord_label(ui, egui::RichText::new("None").size(14.0).color(muted));
-                            if Self::appearance_row_control_small_button(ui, "Set").clicked() {
+                            chord_label(
+                                ui,
+                                egui::RichText::new(Self::hotkey_binding_caption(
+                                    None,
+                                    capturing_this,
+                                ))
+                                .monospace()
+                                .color(if capturing_this { notice } else { muted }),
+                            );
+                            if Self::appearance_row_control_small_button(
+                                ui,
+                                if capturing_this { "Listening" } else { "Set" },
+                            )
+                            .clicked()
+                            {
                                 *capture = Some((*action, 0));
                             }
                         });
@@ -43027,22 +43065,34 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         ui.horizontal(|ui| {
                             chord_label(
                                 ui,
-                                egui::RichText::new(if capturing_this {
-                                    "Press a key, wheel, or mouse button…".to_owned()
-                                } else {
-                                    chord.display()
-                                })
+                                egui::RichText::new(Self::hotkey_binding_caption(
+                                    Some(chord),
+                                    capturing_this,
+                                ))
                                 .monospace()
-                                .color(text_color),
+                                .color(if capturing_this { notice } else { text_color }),
                             );
-                            if Self::appearance_row_control_small_button(ui, "Set").clicked() {
+                            if Self::appearance_row_control_small_button(
+                                ui,
+                                if capturing_this { "Listening" } else { "Set" },
+                            )
+                            .clicked()
+                            {
                                 *capture = Some((*action, index));
                             }
                             if Self::appearance_row_control_small_button(ui, "Clear").clicked() {
                                 *clear = Some((*action, index));
                             }
                             if index + 1 == chords.len()
-                                && Self::appearance_row_control_small_button(ui, "Add").clicked()
+                                && Self::appearance_row_control_small_button(
+                                    ui,
+                                    if capturing == Some((*action, chords.len())) {
+                                        "Listening"
+                                    } else {
+                                        "Add"
+                                    },
+                                )
+                                .clicked()
                             {
                                 *capture = Some((*action, chords.len()));
                             }
@@ -43066,6 +43116,16 @@ self.document.is_some(), egui::Button::new("Properties…"))
                                 .wrap(),
                             );
                         }
+                    }
+                    if capturing == Some((*action, chords.len())) && !chords.is_empty() {
+                        ui.horizontal(|ui| {
+                            chord_label(
+                                ui,
+                                egui::RichText::new(Self::hotkey_capture_prompt())
+                                    .monospace()
+                                    .color(notice),
+                            );
+                        });
                     }
                 });
             });
@@ -43143,8 +43203,15 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         |ui| {
                             Self::appearance_window_label(
                                 ui,
-                                "Click Set, then press a key, roll the wheel, or press the middle or side mouse buttons. Escape cancels capture. Clear removes a binding.",
+                                "Click Set or Add. The row says Waiting for input until you press a key, roll the wheel, or use the middle or side mouse buttons. Escape cancels. Clear removes a binding.",
                             );
+                            if capturing.is_some() {
+                                ui.colored_label(
+                                    notice,
+                                    "Waiting for input. Press a key, wheel, or mouse button, or Esc to cancel.",
+                                );
+                                ui.ctx().request_repaint();
+                            }
                             if let Some(text) = &warning {
                                 ui.colored_label(notice, text);
                             }
@@ -53181,6 +53248,25 @@ mod tests {
                 &ctrl_shift
             ),
             Some(KeyChord::ctrl_shift("V"))
+        );
+    }
+
+    #[test]
+    fn hotkey_rows_say_when_they_are_waiting_for_input() {
+        use crate::input::KeyChord;
+
+        assert_eq!(EditorApp::hotkey_binding_caption(None, false), "None");
+        assert_eq!(
+            EditorApp::hotkey_binding_caption(Some(&KeyChord::plain("ArrowRight")), false),
+            "ArrowRight"
+        );
+        assert_eq!(
+            EditorApp::hotkey_binding_caption(None, true),
+            "Waiting for input…"
+        );
+        assert_eq!(
+            EditorApp::hotkey_binding_caption(Some(&KeyChord::plain("P")), true),
+            "Waiting for input…"
         );
     }
 
