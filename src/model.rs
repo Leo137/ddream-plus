@@ -730,6 +730,8 @@ pub const STANDARD_GAME_MODES: &[&str] = &[
     "pump-double",
     "pump-couple",
     "kb7-single",
+    "popn-five",
+    "popn-nine",
 ];
 
 pub fn lanes_for_step_type(step_type: &str) -> usize {
@@ -741,6 +743,8 @@ pub fn lanes_for_step_type(step_type: &str) -> usize {
         "pump-halfdouble" => 6,
         "pump-double" | "pump-couple" | "pump-routine" => 10,
         "kb7-single" => 7,
+        "popn-five" => 5,
+        "popn-nine" | "popn-single" => 9,
         _ => 4,
     }
 }
@@ -758,11 +762,13 @@ pub fn turn_lane_map(step_type: &str, lanes: usize, turn: NoteTurn) -> Vec<usize
     let step_type = step_type.trim().to_ascii_lowercase();
     match lanes {
         4 => dance_4_map(turn).to_vec(),
+        5 if step_type.starts_with("popn") => generic_map(5, turn),
         5 => pump_5_map(turn).to_vec(),
         6 if step_type.contains("pump") => pump_halfdouble_map(turn).to_vec(),
         6 => dance_solo_map(turn).to_vec(),
         7 if step_type == "kb7-single" => kb7_7_map(turn).to_vec(),
         8 => tiled_map(2, &dance_4_map(turn)),
+        9 if step_type.starts_with("popn") => generic_map(9, turn),
         10 => tiled_map(2, &pump_5_map(turn)),
         n => generic_map(n, turn),
     }
@@ -948,15 +954,32 @@ mod tests {
                 "pump-double",
                 "pump-couple",
                 "kb7-single",
+                "popn-five",
+                "popn-nine",
             ]
         );
         assert_eq!(lanes_for_step_type("dance-solo"), 6);
         assert_eq!(lanes_for_step_type("pump-halfdouble"), 6);
         assert_eq!(lanes_for_step_type("pump-couple"), 10);
         assert_eq!(lanes_for_step_type("kb7-single"), 7);
+        assert_eq!(lanes_for_step_type("popn-five"), 5);
+        assert_eq!(lanes_for_step_type("popn-nine"), 9);
+        assert_eq!(lanes_for_step_type("popn-single"), 9);
         assert_eq!(
             turn_lane_map("kb7-single", 7, NoteTurn::MirrorLeftRight),
             vec![6, 5, 4, 3, 2, 1, 0]
+        );
+        assert_eq!(
+            turn_lane_map("popn-five", 5, NoteTurn::MirrorLeftRight),
+            vec![4, 3, 2, 1, 0]
+        );
+        assert_eq!(
+            turn_lane_map("popn-nine", 9, NoteTurn::MirrorLeftRight),
+            vec![8, 7, 6, 5, 4, 3, 2, 1, 0]
+        );
+        assert_eq!(
+            turn_lane_map("popn-five", 5, NoteTurn::Left90),
+            vec![0, 1, 2, 3, 4]
         );
     }
 

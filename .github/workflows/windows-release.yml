@@ -42,6 +42,7 @@ jobs:
             "Noteskins/dance/cirx/NoteSkin.lua",
             "Noteskins/dance/periwinkle-inf-flash/NoteSkin.lua",
             "Noteskins/dance/standard-note/NoteSkin.lua",
+            "Noteskins/popn/default/NoteSkin.lua",
             "graphics/common/judgement.png",
             "sounds/beattick.wav",
             "sounds/notetick.wav"

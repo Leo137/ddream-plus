@@ -71,7 +71,7 @@ With this workaround, the executable is written to:
 Etterna-compatible noteskins, HUD graphics, and assist tick sounds ship in
 this crate:
 
-- `Noteskins/common`, `Noteskins/dance`, `Noteskins/pump`, `Noteskins/kb7`
+- `Noteskins/common`, `Noteskins/dance`, `Noteskins/pump`, `Noteskins/kb7`, `Noteskins/popn`
 - `Judgements/` — judgement packs, one folder per pack
 - `graphics/` — judgements, combo digits, lift frames, mines, and roll parts
 - `sounds/` — `beattick.wav`, `notetick.wav`
@@ -84,8 +84,8 @@ redistribution.
 `Noteskins` (or `NoteSkins`), `Judgements`, `graphics`, and `sounds` are runtime directories.
 The editor loads `graphics` and `sounds` from beside the executable, then from
 the working directory. Replace files there and restart to change them — no
-rebuild is required. Drop new noteskin packs under `dance/`, `pump/`, or
-`kb7/` the same way.
+rebuild is required. Drop new noteskin packs under `dance/`, `pump/`,
+`kb7/`, or `popn/` the same way.
 
 The editor scans, in order:
 
@@ -98,9 +98,9 @@ The editor scans, in order:
 $env:ETTERNA_NOTESKINS_DIR = "C:\path\to\Noteskins"
 ```
 
-The default dance skin is `dance/standard-note`. Pump and kb7 charts automatically
-use their game folder's `default` skin when the selected skin belongs to
-another game.
+The default dance skin is `dance/standard-note`. Pump, kb7, and pop'n charts
+automatically use their game folder's `default` skin when the selected skin
+belongs to another game.
 
 ## Ubuntu / WSL development
 

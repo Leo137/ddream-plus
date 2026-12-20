@@ -359,6 +359,9 @@ fn parse_color(value: &str) -> Option<[f32; 4]> {
         .and_then(|rest| rest.strip_suffix(')'))
         .unwrap_or(value);
     let inner = unquote(inner);
+    if let Some(color) = parse_hex_color(inner) {
+        return Some(color);
+    }
     let numbers: Vec<f32> = inner
         .split(',')
         .filter_map(|part| part.trim().parse::<f32>().ok())
@@ -366,6 +369,30 @@ fn parse_color(value: &str) -> Option<[f32; 4]> {
     match numbers.as_slice() {
         [r, g, b, a] => Some([*r, *g, *b, *a]),
         [r, g, b] => Some([*r, *g, *b, 1.0]),
+        _ => None,
+    }
+}
+
+fn parse_hex_color(value: &str) -> Option<[f32; 4]> {
+    let hex = value.strip_prefix('#')?;
+    let channel = |slice: &str| {
+        u8::from_str_radix(slice, 16)
+            .ok()
+            .map(|byte| byte as f32 / 255.0)
+    };
+    match hex.len() {
+        6 => Some([
+            channel(&hex[0..2])?,
+            channel(&hex[2..4])?,
+            channel(&hex[4..6])?,
+            1.0,
+        ]),
+        8 => Some([
+            channel(&hex[0..2])?,
+            channel(&hex[2..4])?,
+            channel(&hex[4..6])?,
+            channel(&hex[6..8])?,
+        ]),
         _ => None,
     }
 }
@@ -482,6 +509,18 @@ mod tests {
         );
         assert!(pulsing.visible);
         assert!(pulsing.zoom > 1.0);
+    }
+
+    #[test]
+    fn hex_diffuse_tints_the_sprite() {
+        let pose = pose_at("diffuse,#ff0000;zoomx,0.5", 0.0, 0.0);
+        assert!((pose.color[0] - 1.0).abs() < 1e-4);
+        assert!(pose.color[1] < 1e-4);
+        assert!(pose.color[2] < 1e-4);
+        let yellow = pose_at("diffuse,1.000000,1.000000,0.000000,1", 0.0, 0.0);
+        assert!((yellow.color[0] - 1.0).abs() < 1e-4);
+        assert!((yellow.color[1] - 1.0).abs() < 1e-4);
+        assert!(yellow.color[2] < 1e-4);
     }
 
     #[test]

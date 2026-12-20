@@ -174,12 +174,19 @@ fn install_prelude(lua: &Lua) -> mlua::Result<()> {
           GetCurrentStyle = function() return nil end,
           GetMasterPlayerNumber = function() return "PlayerNumber_P1" end,
           GetPlayerState = function()
+            local options = setmetatable({}, {
+              __index = function() return function() return 0 end end
+            })
             return {
               GetPlayerOptionsString = function() return "" end,
-              GetPlayerNumber = function() return "PlayerNumber_P1" end
+              GetPlayerNumber = function() return "PlayerNumber_P1" end,
+              GetPlayerOptions = function() return options end,
+              GetCurrentPlayerOptions = function() return options end
             }
           end
         }
+        PLAYER_1 = PLAYER_1 or "PlayerNumber_P1"
+        PLAYER_2 = PLAYER_2 or "PlayerNumber_P2"
         clamp = function(value, minimum, maximum)
           return math.max(minimum, math.min(maximum, value))
         end
@@ -187,7 +194,21 @@ fn install_prelude(lua: &Lua) -> mlua::Result<()> {
           if in_max == in_min then return out_min end
           return out_min + (value - in_min) / (in_max - in_min) * (out_max - out_min)
         end
-        color = function(value) return value end
+        color = function(value)
+          if type(value) ~= "string" then return value end
+          local hex = value:match("^#(%x+)$")
+          if not hex then return value end
+          local function channel(index)
+            return tonumber(hex:sub(index, index + 1), 16) / 255
+          end
+          if #hex == 6 then
+            return string.format("%f,%f,%f,1", channel(1), channel(3), channel(5))
+          end
+          if #hex == 8 then
+            return string.format("%f,%f,%f,%f", channel(1), channel(3), channel(5), channel(7))
+          end
+          return value
+        end
         cmd = function(...) return function() end end
         local function command_arg(value)
           if type(value) == "boolean" then return value and "true" or "false" end
@@ -1133,6 +1154,10 @@ pub fn skin_uses_full_emulation(data: &NoteSkinData) -> bool {
     if skin_indexes_current_style(data) {
         return true;
     }
+    // Etterna's pop'n default tints, scales, and flips bars in InitCommand.
+    if data.game.eq_ignore_ascii_case("popn") {
+        return true;
+    }
     let Some(dir) = data.search_dirs.first() else {
         return false;
     };
@@ -1281,11 +1306,47 @@ mod tests {
     }
 
     #[test]
+    fn loads_default_popn_bars_with_lane_tints() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Noteskins");
+        let manager = NoteSkinManager::new(root);
+        let data = manager.load("popn", "default").expect("popn/default");
+        assert!(skin_uses_full_emulation(&data));
+        let runtime = LuaRuntime::new(manager);
+        runtime.set_steps_type("popn-nine", 9);
+        let white = runtime
+            .load_element(data.clone(), "Left White", "Tap Note", "4th")
+            .expect("left white tap");
+        let red = runtime
+            .load_element(data.clone(), "Red", "Tap Note", "4th")
+            .expect("red tap");
+        let receptor = runtime
+            .load_element(data, "Right Blue", "Receptor", "4th")
+            .expect("right blue receptor");
+        assert!(!white.sprites.is_empty());
+        assert!(!red.sprites.is_empty());
+        assert!(!receptor.sprites.is_empty());
+        let white_init = white.sprites[0]
+            .commands
+            .get("init")
+            .expect("white tap InitCommand");
+        let red_init = red.sprites[0]
+            .commands
+            .get("init")
+            .expect("red tap InitCommand");
+        assert!(white_init.contains("diffuse"), "{white_init}");
+        assert!(red_init.contains("diffuse"), "{red_init}");
+        assert_ne!(white_init, red_init);
+        assert!(white.sprites[0].init_zoom[0] < 0.6);
+    }
+
+    #[test]
     fn loads_default_dance_and_pump_editor_elements() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Noteskins");
         for (game, skin, button) in [
             ("dance", "default", "Down"),
             ("pump", "default", "Center"),
+            ("popn", "default", "Left White"),
+            ("popn", "default", "Red"),
         ] {
             let manager = NoteSkinManager::new(root.clone());
             let data = manager.load(game, skin).expect("default skin");
@@ -1667,6 +1728,7 @@ mod tests {
             ("dance", "Delta", "Left"),
             ("pump", "delta", "UpLeft"),
             ("kb7", "retrobar", "Key1"),
+            ("popn", "default", "Right Yellow"),
         ] {
             let manager = NoteSkinManager::new(root.clone());
             let data = manager.load(game, skin).expect("bundled skin");

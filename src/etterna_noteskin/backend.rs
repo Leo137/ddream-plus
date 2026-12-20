@@ -638,7 +638,6 @@ impl EtternaNoteskin {
             return false;
         };
         let anim_percent = self.element_animation_percent("Receptor", 0);
-        let tint = Color32::from_white_alpha(opacity);
         for sprite in sprites.iter() {
             // Other skins' receptor overlays also start at diffusealpha,0, but
             // the editor keeps drawing those at rest.
@@ -652,7 +651,7 @@ impl EtternaNoteskin {
                 Vec2::splat(size),
                 0,
                 anim_percent,
-                tint,
+                init_rgb_tint(sprite, opacity),
                 1.0,
                 0.0,
             );
@@ -708,7 +707,7 @@ impl EtternaNoteskin {
                 Vec2::splat(size),
                 0,
                 0.0,
-                Color32::from_white_alpha(alpha),
+                init_rgb_tint(sprite, alpha),
                 1.0,
                 0.0,
             );
@@ -1064,7 +1063,6 @@ impl EtternaNoteskin {
         else {
             return false;
         };
-        let tint = Color32::from_white_alpha(opacity);
         let metrics = self.hold_layout_metrics(lane).scaled_to_note_width(width);
         let cap_sprites = self
             .loaded_element(painter.ctx(), lane, cap_element, color)
@@ -1125,7 +1123,7 @@ impl EtternaNoteskin {
                     },
                     body_percent,
                     0,
-                    tint,
+                    init_rgb_tint(sprite, opacity),
                     clip,
                 );
             }
@@ -1151,7 +1149,7 @@ impl EtternaNoteskin {
                     layout.flip_textures,
                     cap_percent,
                     0x8000,
-                    tint,
+                    opacity,
                 );
             }
         }
@@ -1176,7 +1174,7 @@ impl EtternaNoteskin {
                     layout.flip_textures,
                     cap_percent,
                     0x4000,
-                    tint,
+                    opacity,
                 );
             }
         }
@@ -1199,7 +1197,6 @@ impl EtternaNoteskin {
         let Some(sprites) = self.loaded_element(painter.ctx(), lane, element, color) else {
             return false;
         };
-        let tint = Color32::from_white_alpha(opacity);
         for sprite in sprites.iter() {
             if self.full_emulation && sprite.actor.init_hidden {
                 continue;
@@ -1211,7 +1208,7 @@ impl EtternaNoteskin {
                 size,
                 color_index,
                 anim_percent,
-                tint,
+                init_rgb_tint(sprite, opacity),
                 1.0,
                 0.0,
             );
@@ -1623,7 +1620,7 @@ fn paint_hold_cap_span(
     flip_texture: bool,
     anim_percent: f64,
     phase_base: u16,
-    tint: Color32,
+    opacity: u8,
 ) {
     let height = cap_bottom - cap_top;
     if height < 1.0 {
@@ -1646,9 +1643,22 @@ fn paint_hold_cap_span(
             flip_texture,
             anim_percent,
             0,
-            tint,
+            init_rgb_tint(sprite, opacity),
         );
     }
+}
+
+/// InitCommand `diffuse` tints a noteskin sprite. Opacity stays the editor's.
+fn init_rgb_tint(sprite: &LoadedSprite, opacity: u8) -> Color32 {
+    let rgb = sprite
+        .actor
+        .commands
+        .get("init")
+        .filter(|command| !command.trim().is_empty())
+        .map(|command| pose_at(command, f32::MAX, 0.0).color)
+        .unwrap_or([1.0, 1.0, 1.0, 1.0]);
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(channel(rgb[0]), channel(rgb[1]), channel(rgb[2]), opacity)
 }
 
 /// Screen y of the first body tile to visit: tiles are laid on a grid of
@@ -2094,20 +2104,26 @@ pub fn noteskin_game_and_buttons(step_type: &str) -> Option<(&'static str, Vec<&
         ),
         "popn-five" => (
             "popn",
-            vec!["LeftYellow", "LeftBlue", "Red", "RightBlue", "RightYellow"],
+            vec![
+                "Left Yellow",
+                "Left Blue",
+                "Red",
+                "Right Blue",
+                "Right Yellow",
+            ],
         ),
         "popn-nine" | "popn-single" => (
             "popn",
             vec![
-                "LeftWhite",
-                "LeftYellow",
-                "LeftGreen",
-                "LeftBlue",
+                "Left White",
+                "Left Yellow",
+                "Left Green",
+                "Left Blue",
                 "Red",
-                "RightBlue",
-                "RightGreen",
-                "RightYellow",
-                "RightWhite",
+                "Right Blue",
+                "Right Green",
+                "Right Yellow",
+                "Right White",
             ],
         ),
         _ => return None,
@@ -2235,6 +2251,20 @@ mod tests {
         assert_eq!(noteskin_game_and_buttons("kb7-single").unwrap().1.len(), 7);
         assert_eq!(noteskin_game_and_buttons("beat-single7").unwrap().0, "beat");
         assert_eq!(noteskin_game_and_buttons("popn-nine").unwrap().1.len(), 9);
+        assert_eq!(
+            noteskin_game_and_buttons("popn-nine").unwrap().1[0],
+            "Left White"
+        );
+        assert_eq!(
+            noteskin_game_and_buttons("popn-five").unwrap().1,
+            vec![
+                "Left Yellow",
+                "Left Blue",
+                "Red",
+                "Right Blue",
+                "Right Yellow"
+            ]
+        );
     }
 
     #[test]
@@ -2736,6 +2766,12 @@ mod tests {
         assert!(skin.prepare("kb7-single"));
         assert!(skin.hold_layout_metrics(3).top_hold_anchor_when_reverse);
         assert!(skin.hold_layout_metrics(3).flip_hold_body_when_reverse);
+
+        skin.set_selections(BTreeMap::from([("popn".to_owned(), "default".to_owned())]));
+        assert!(skin.prepare("popn-nine"));
+        assert_eq!(skin.buttons.len(), 9);
+        assert!(skin.prepare("popn-five"));
+        assert_eq!(skin.buttons.len(), 5);
 
         skin.set_selections(BTreeMap::from([("kb7".to_owned(), "retrobar".to_owned())]));
         assert!(skin.prepare("kb7-single"));

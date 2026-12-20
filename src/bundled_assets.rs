@@ -177,7 +177,7 @@ fn is_noteskins_tree(path: &std::path::Path) -> bool {
     if !path.is_dir() {
         return false;
     }
-    ["common", "dance", "pump", "kb7", "global"]
+    ["common", "dance", "pump", "kb7", "beat", "popn", "global"]
         .into_iter()
         .any(|game| {
             std::fs::read_dir(path).ok().is_some_and(|entries| {
@@ -285,6 +285,11 @@ mod tests {
                     .is_file()
                     && root
                         .join("dance")
+                        .join("default")
+                        .join("NoteSkin.lua")
+                        .is_file()
+                    && root
+                        .join("popn")
                         .join("default")
                         .join("NoteSkin.lua")
                         .is_file()

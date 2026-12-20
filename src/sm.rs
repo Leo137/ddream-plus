@@ -1623,6 +1623,56 @@ mod tests {
     }
 
     #[test]
+    fn popn_nine_round_trip_preserves_nine_columns() {
+        let source = r#"
+#TITLE:Popn Test;
+#BPMS:0=120;
+#NOTES:
+     popn-nine:
+     :
+     Hard:
+     8:
+     :
+100000000
+000010000
+000000001
+000000000
+;
+"#;
+        let document = parse(source).expect("parse popn chart");
+        let chart = &document.song.charts[0];
+        assert_eq!(chart.step_type, "popn-nine");
+        assert_eq!(chart.lane_count(), 9);
+        let reparsed = parse(&write(&document)).expect("round-trip popn chart");
+        assert_eq!(reparsed.song.charts[0].lane_count(), 9);
+        assert_eq!(reparsed.song.charts[0].notes, chart.notes);
+    }
+
+    #[test]
+    fn empty_popn_five_chart_keeps_five_columns() {
+        let source = r#"
+#TITLE:Popn Five;
+#BPMS:0=120;
+#NOTES:
+     popn-five:
+     :
+     Easy:
+     3:
+     :
+00000
+00000
+00000
+00000
+;
+"#;
+        let document = parse(source).expect("parse popn-five chart");
+        assert_eq!(document.song.charts[0].lane_count(), 5);
+        let written = write(&document);
+        assert!(written.contains("popn-five"));
+        assert!(written.contains("00000"));
+    }
+
+    #[test]
     fn writes_current_values_and_preserves_unknown_tags() {
         let mut document = parse(SAMPLE).unwrap();
         document.song.title = "Changed".to_owned();
