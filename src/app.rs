@@ -703,6 +703,9 @@ const DEFAULT_RECEPTOR_HEIGHT_PERCENT: u8 = 8;
 const MIN_RECEPTOR_HEIGHT_PERCENT: u8 = 3;
 const MAX_RECEPTOR_HEIGHT_PERCENT: u8 = 97;
 const DEFAULT_RECEPTOR_FRACTION: f32 = DEFAULT_RECEPTOR_HEIGHT_PERCENT as f32 / 100.0;
+/// Song volume when the program starts. 100 is full volume.
+const DEFAULT_STARTING_SONG_VOLUME_PERCENT: u8 = 100;
+const MAX_STARTING_SONG_VOLUME_PERCENT: u8 = 100;
 
 fn min_seconds_visible() -> f64 {
     // Closest view on the ladder. Level 100.
@@ -767,6 +770,14 @@ fn default_starting_note_size_level() -> i32 {
 
 fn default_starting_receptor_height_percent() -> u8 {
     DEFAULT_RECEPTOR_HEIGHT_PERCENT
+}
+
+fn default_starting_song_volume_percent() -> u8 {
+    DEFAULT_STARTING_SONG_VOLUME_PERCENT
+}
+
+fn clamp_starting_song_volume_percent(percent: u8) -> u8 {
+    percent.min(MAX_STARTING_SONG_VOLUME_PERCENT)
 }
 
 fn receptor_height_percent_from_fraction(fraction: f32) -> u8 {
@@ -1417,6 +1428,9 @@ struct EditorOptions {
     /// Stored in `preferences.json`.
     #[serde(default = "default_starting_receptor_height_percent")]
     starting_receptor_height_percent: u8,
+    /// Song volume when the program starts. Stored in `preferences.json`.
+    #[serde(default = "default_starting_song_volume_percent")]
+    starting_song_volume_percent: u8,
     /// Name filled in the next Add Comment dialog. Stored in `preferences.json`.
     #[serde(default)]
     comment_author: String,
@@ -3792,6 +3806,7 @@ impl Default for EditorOptions {
             starting_zoom_level: default_starting_zoom_level(),
             starting_note_size_level: default_starting_note_size_level(),
             starting_receptor_height_percent: default_starting_receptor_height_percent(),
+            starting_song_volume_percent: default_starting_song_volume_percent(),
             comment_author: String::new(),
             single_pane_mode: false,
             preview_settings: crate::preview::PreviewSettings::default(),
@@ -4574,6 +4589,8 @@ impl EditorOptions {
             .clamp(1, max_note_size_level());
         options.starting_receptor_height_percent =
             clamp_receptor_height_percent(options.starting_receptor_height_percent);
+        options.starting_song_volume_percent =
+            clamp_starting_song_volume_percent(options.starting_song_volume_percent);
         options.window_inner_size = options
             .window_inner_size
             .filter(|size| usable_window_inner_size(*size));
@@ -4715,6 +4732,9 @@ struct Preferences {
     /// Receptor line, as a percent of the pane, when a file opens.
     #[serde(default = "default_starting_receptor_height_percent")]
     starting_receptor_height_percent: u8,
+    /// Song volume when the program starts.
+    #[serde(default = "default_starting_song_volume_percent")]
+    starting_song_volume_percent: u8,
     /// View-menu visibility. Missing keys mean an older file; the layers then
     /// still come from `view.json`.
     #[serde(default)]
@@ -4844,6 +4864,7 @@ impl Preferences {
             starting_zoom_level: options.starting_zoom_level,
             starting_note_size_level: options.starting_note_size_level,
             starting_receptor_height_percent: options.starting_receptor_height_percent,
+            starting_song_volume_percent: options.starting_song_volume_percent,
             show_sidebar: false,
             show_wave_layer: true,
             show_beat_layer: true,
@@ -4915,6 +4936,7 @@ impl Preferences {
         options.starting_zoom_level = self.starting_zoom_level;
         options.starting_note_size_level = self.starting_note_size_level;
         options.starting_receptor_height_percent = self.starting_receptor_height_percent;
+        options.starting_song_volume_percent = self.starting_song_volume_percent;
         options.comment_author = self.comment_author.clone();
         options.single_pane_mode = self.single_pane_mode;
         options.preview_settings = self.preview_settings;
@@ -7829,6 +7851,7 @@ impl EditorApp {
         app.editor_options = editor_options.sanitized();
         app.receptor_fraction =
             app.editor_options.starting_receptor_height_percent as f32 / 100.0;
+        app.apply_starting_song_volume();
         app.saved_view_preferences.noteskin = None;
         app.assets
             .set_noteskins(app.editor_options.noteskins.clone());
@@ -10624,6 +10647,16 @@ impl EditorApp {
     fn adjust_playback_speed(&mut self, delta: f32) {
         let speed = self.player.as_ref().map_or(1.0, AudioPlayer::speed);
         self.set_playback_speed(speed + delta);
+    }
+
+    /// Apply the saved starting volume without a status message.
+    fn apply_starting_song_volume(&mut self) {
+        let percent = clamp_starting_song_volume_percent(
+            self.editor_options.starting_song_volume_percent,
+        ) as f32;
+        if let Some(player) = &self.player {
+            player.set_volume(Self::amplitude_from_percent(percent));
+        }
     }
 
     fn set_music_volume(&mut self, volume: f32) {
@@ -38595,6 +38628,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 .set_noteskins(self.editor_options.noteskins.clone());
             self.apply_hold_body_draw_options();
             self.apply_lift_animation_option();
+            self.apply_starting_song_volume();
             self.reload_assist_sounds();
             self.persist_editor_options_if_changed();
         }
@@ -39211,6 +39245,26 @@ self.document.is_some(), egui::Button::new("Properties…"))
                              0 is the incoming edge.",
                         );
                         ui.end_row();
+
+                        Self::editor_options_label(ui, "Starting song volume");
+                        let starting_volume_changed = Self::appearance_row_control_add_sized(
+                            ui,
+                            OPTIONS_CONTROL_SIZE,
+                            egui::DragValue::new(
+                                &mut self.editor_options.starting_song_volume_percent,
+                            )
+                            .range(0..=MAX_STARTING_SONG_VOLUME_PERCENT)
+                            .speed(1)
+                            .suffix(" %"),
+                        )
+                        .on_hover_text(
+                            "Song volume when the program starts. 100 is full volume.",
+                        )
+                        .changed();
+                        ui.end_row();
+                        if starting_volume_changed {
+                            self.apply_starting_song_volume();
+                        }
 
                         Self::editor_options_label(ui, "Default open width");
                         Self::appearance_row_control_add_sized(
@@ -57449,19 +57503,26 @@ mod tests {
             parsed.starting_receptor_height_percent,
             super::DEFAULT_RECEPTOR_HEIGHT_PERCENT
         );
+        assert_eq!(
+            parsed.starting_song_volume_percent,
+            super::DEFAULT_STARTING_SONG_VOLUME_PERCENT
+        );
         assert!(json.contains("\"starting_zoom_level\""));
         assert!(json.contains("\"starting_note_size_level\""));
         assert!(json.contains("\"starting_receptor_height_percent\""));
+        assert!(json.contains("\"starting_song_volume_percent\""));
         let mut custom = EditorOptions::default();
         custom.starting_zoom_level = 18;
         custom.starting_note_size_level = 12;
         custom.starting_receptor_height_percent = 20;
+        custom.starting_song_volume_percent = 40;
         let custom_json =
             serde_json::to_string(&super::Preferences::from_options(&custom)).unwrap();
         let custom_prefs = EditorApp::parse_preferences(&custom_json).unwrap();
         assert_eq!(custom_prefs.starting_zoom_level, 18);
         assert_eq!(custom_prefs.starting_note_size_level, 12);
         assert_eq!(custom_prefs.starting_receptor_height_percent, 20);
+        assert_eq!(custom_prefs.starting_song_volume_percent, 40);
         let mut applied = EditorOptions::default();
         custom_prefs.apply_to(&mut applied);
         assert_eq!(applied.starting_zoom_level, 18);
@@ -57473,8 +57534,11 @@ mod tests {
             super::scale_at_note_size_level(applied.starting_note_size_level),
             super::scale_at_note_size_level(12)
         );
+        assert_eq!(applied.starting_song_volume_percent, 40);
+        let shown = EditorApp::volume_percent(EditorApp::amplitude_from_percent(40.0));
+        assert!((shown - 40.0).abs() < 0.01);
         let clamped = EditorApp::parse_preferences(
-            r#"{"starting_zoom_level":1,"starting_note_size_level":99,"starting_receptor_height_percent":0}"#,
+            r#"{"starting_zoom_level":1,"starting_note_size_level":99,"starting_receptor_height_percent":0,"starting_song_volume_percent":140}"#,
         )
         .unwrap();
         assert_eq!(clamped.starting_zoom_level, super::MIN_ZOOM_LEVEL);
@@ -57485,6 +57549,10 @@ mod tests {
         assert_eq!(
             clamped.starting_receptor_height_percent,
             super::MIN_RECEPTOR_HEIGHT_PERCENT
+        );
+        assert_eq!(
+            clamped.starting_song_volume_percent,
+            super::MAX_STARTING_SONG_VOLUME_PERCENT
         );
         assert!(!parsed.show_fps);
         assert!(!parsed.show_msd_rating_feedback);

@@ -2,7 +2,7 @@ Space or `P` starts and stops the song. The playhead keeps moving, and during a 
 
 `S` jumps back to where playback last started. That is the spot the playhead was on when you pressed play, and it stays there until the next time you start the song. The command is **Go to last played location**, and the key can be changed in **Tools → Hotkeys**.
 
-`Ctrl+Alt+Left` and `Ctrl+Alt+Right` change the playback speed by 5%. `Ctrl+Alt+Down` and `Ctrl+Alt+Up` change the volume by 10%. **Tools → Playback Speed** and **Tools → Music Volume** have the same controls, including a way back to normal speed and full volume.
+`Ctrl+Alt+Left` and `Ctrl+Alt+Right` change the playback speed by 5%. `Ctrl+Alt+Down` and `Ctrl+Alt+Up` change the volume by 10%. **Tools → Playback Speed** and **Tools → Music Volume** have the same controls, including a way back to normal speed and full volume. **Options → Editor → Starting song volume** is the volume used the next time the program starts.
 
 ## Clicks
 

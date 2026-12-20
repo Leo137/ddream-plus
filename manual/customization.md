@@ -4,7 +4,7 @@
 
 The Editor page is how charting behaves. The Noteskins page is the note graphics, described below. The page is split into sections.
 
-**Workspace** is the layout a file opens with. **Single pane mode** keeps one difficulty open at a time. Launching another one replaces the pane you already have. **Starting zoom**, **Starting note size**, **Starting receptor height**, and **Default open width** are what a file opens with. **Undocked grid** is the Shift snap for a floating pane.
+**Workspace** is the layout a file opens with. **Single pane mode** keeps one difficulty open at a time. Launching another one replaces the pane you already have. **Starting zoom**, **Starting note size**, **Starting receptor height**, and **Default open width** are what a file opens with. **Starting song volume** is the music volume when the program starts. **Undocked grid** is the Shift snap for a floating pane.
 
 **Mouse and selection** is how clicking and dragging behave. **Drag notes using the mouse** lets you drag a note, or a whole selection, to another column or row. Hold and roll ends still resize when this is off. **Select newly pasted items** selects what you just pasted. **Select holds by their body/tails** makes a box select a hold when it crosses the body or the tail. **Clear region when clicking outside it** removes the region highlight. **Move receptors on Ctrl + click** makes the receptor drag need Ctrl.
 
