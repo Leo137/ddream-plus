@@ -179,18 +179,12 @@ impl JudgementGraphic {
             center.x + options.offset_x + pose.x,
             center.y + options.offset_y + pose.y,
         );
-        let mut color = [
+        let color = [
             pose.color[0],
             pose.color[1],
             pose.color[2],
             alpha,
         ];
-        if pose.glow > 0.0 {
-            let lift = pose.glow.clamp(0.0, 1.0);
-            color[0] = (color[0] + (1.0 - color[0]) * lift).min(1.0);
-            color[1] = (color[1] + (1.0 - color[1]) * lift).min(1.0);
-            color[2] = (color[2] + (1.0 - color[2]) * lift).min(1.0);
-        }
         if pose.shadow > 0.05 {
             let shadow_center = Pos2::new(center.x + pose.shadow, center.y + pose.shadow);
             paint_cell(
@@ -212,6 +206,18 @@ impl JudgementGraphic {
             pose.rotation_degrees,
             tint(color),
         );
+        let glow_alpha = (pose.glow[3] * opacity).clamp(0.0, 1.0);
+        if glow_alpha > 0.0001 {
+            paint_cell(
+                painter,
+                &self.texture,
+                self.uv(column, row),
+                center,
+                size,
+                pose.rotation_degrees,
+                tint([pose.glow[0], pose.glow[1], pose.glow[2], glow_alpha]),
+            );
+        }
     }
 
     pub fn preview(&self, ui: &mut egui::Ui, row: u8, column: u8, max_width: f32) {
@@ -457,7 +463,8 @@ pub struct JudgementPose {
     pub x: f32,
     pub y: f32,
     pub rotation_degrees: f32,
-    pub glow: f32,
+    /// Etterna glow overlay: RGB plus alpha. Alpha 0 hides the glow pass.
+    pub glow: [f32; 4],
     pub shadow: f32,
 }
 
@@ -471,7 +478,7 @@ impl JudgementPose {
             x: 0.0,
             y: 0.0,
             rotation_degrees: 0.0,
-            glow: 0.0,
+            glow: [1.0, 1.0, 1.0, 0.0],
             shadow: 0.0,
         }
     }
@@ -579,16 +586,27 @@ pub fn pose_at(command: &str, elapsed: f32, phase: f32) -> JudgementPose {
             "visible" => {
                 state.visible = args.first().is_some_and(|value| is_true(value));
             }
-            "glowblink" | "glowshift" => effects.glow = true,
-            "stopeffect" => effects.glow = false,
+            "glowblink" => {
+                effects.glow = GlowEffect::Blink;
+                effects.color1 = [1.0, 1.0, 1.0, 0.2];
+                effects.color2 = [1.0, 1.0, 1.0, 0.8];
+                effects.period = 1.0;
+            }
+            "glowshift" => {
+                effects.glow = GlowEffect::Shift;
+                effects.color1 = [1.0, 1.0, 1.0, 0.2];
+                effects.color2 = [1.0, 1.0, 1.0, 0.8];
+                effects.period = 1.0;
+            }
+            "stopeffect" => effects.glow = GlowEffect::None,
             "effectcolor1" => {
                 if let Some(color) = args.first().and_then(|value| parse_color(value)) {
-                    effects.glow_alpha[0] = color[3];
+                    effects.color1 = color;
                 }
             }
             "effectcolor2" => {
                 if let Some(color) = args.first().and_then(|value| parse_color(value)) {
-                    effects.glow_alpha[1] = color[3];
+                    effects.color2 = color;
                 }
             }
             "effectperiod" => {
@@ -625,9 +643,9 @@ pub fn pose_at(command: &str, elapsed: f32, phase: f32) -> JudgementPose {
         break;
     }
 
-    if effects.glow {
-        let wave = ((phase / effects.period) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
-        state.glow = lerp(effects.glow_alpha[0], effects.glow_alpha[1], wave);
+    if effects.glow != GlowEffect::None {
+        state.glow = glow_at(&effects, phase);
+        state.glow[3] *= state.color[3];
     }
 
     state.visible = state.visible && state.color[3] > 0.01;
@@ -660,18 +678,53 @@ struct Segment {
     targets: Targets,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GlowEffect {
+    None,
+    Blink,
+    Shift,
+}
+
 struct Effects {
-    glow: bool,
-    glow_alpha: [f32; 2],
+    glow: GlowEffect,
+    color1: [f32; 4],
+    color2: [f32; 4],
     period: f32,
 }
 
 impl Default for Effects {
     fn default() -> Self {
         Self {
-            glow: false,
-            glow_alpha: [0.0, 0.0],
+            glow: GlowEffect::None,
+            color1: [1.0, 1.0, 1.0, 1.0],
+            color2: [1.0, 1.0, 1.0, 1.0],
             period: 1.0,
+        }
+    }
+}
+
+/// Glow color at `phase` seconds, matching Etterna glowblink / glowshift.
+fn glow_at(effects: &Effects, phase: f32) -> [f32; 4] {
+    let period = effects.period.max(0.001);
+    let percent = (phase.rem_euclid(period) / period).clamp(0.0, 1.0);
+    match effects.glow {
+        GlowEffect::None => [1.0, 1.0, 1.0, 0.0],
+        GlowEffect::Blink => {
+            if percent > 0.5 {
+                effects.color1
+            } else {
+                effects.color2
+            }
+        }
+        GlowEffect::Shift => {
+            let between =
+                ((percent + 0.25) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+            [
+                effects.color1[0] * between + effects.color2[0] * (1.0 - between),
+                effects.color1[1] * between + effects.color2[1] * (1.0 - between),
+                effects.color1[2] * between + effects.color2[2] * (1.0 - between),
+                effects.color1[3] * between + effects.color2[3] * (1.0 - between),
+            ]
         }
     }
 }
@@ -910,5 +963,25 @@ mod tests {
     fn empty_command_keeps_the_old_hold() {
         assert_eq!(command_duration(""), STATIC_HOLD);
         assert!(pose_at("", 0.0, 0.0).visible);
+    }
+
+    #[test]
+    fn glowblink_uses_effect_colors_and_period() {
+        let start = pose_at(DEFAULT_JUDGEMENT_COMMAND, 0.0, 0.0);
+        assert!((start.glow[3] - 0.25).abs() < 1e-4, "start glow {:?}", start.glow);
+        let blinked = pose_at(DEFAULT_JUDGEMENT_COMMAND, 0.03, 0.03);
+        assert!(blinked.glow[3] < 1e-4, "blinked glow {:?}", blinked.glow);
+        let fading = pose_at(DEFAULT_JUDGEMENT_COMMAND, 0.875, 0.875);
+        assert!(fading.color[3] < 1.0);
+        assert!(fading.glow[3] < start.glow[3]);
+        assert!((fading.glow[3] - 0.25 * fading.color[3]).abs() < 1e-3);
+    }
+
+    #[test]
+    fn glowblink_defaults_match_etterna() {
+        let start = pose_at("glowblink", 0.0, 0.0);
+        assert!((start.glow[3] - 0.8).abs() < 1e-4);
+        let later = pose_at("glowblink", 0.6, 0.6);
+        assert!((later.glow[3] - 0.2).abs() < 1e-4);
     }
 }
