@@ -14,6 +14,8 @@ The tabs above the chart are one per open song. Middle-click a tab to close it. 
 
 `Esc` closes the window in front, including this manual.
 
+You can keep editing the chart while **Options**, **Level Manager**, **Hotkeys**, the manual, and the other tool windows are open. A text field, slider, color picker, or other input keeps the keyboard and pointer while it is in use. Click the chart to take the keyboard back.
+
 **Tools → Appearance** is split into sections, the same way this manual is. On a color row, Copy and Paste use color text. `255, 128, 0` and `#FF8000` both work.
 
 The little log of recent actions sits on a corner of the active pane and fades. **Options** picks the corner, the direction new lines appear, and how long they stay.

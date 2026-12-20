@@ -5755,6 +5755,7 @@ struct SongPropertiesDraft {
     background: String,
     banner: String,
     cd_title: String,
+    request_focus: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -6161,6 +6162,7 @@ struct PermuteColumnsDialog {
     lanes: usize,
     value: String,
     error: Option<String>,
+    request_focus: bool,
 }
 
 struct SuperShuffleSoftDialog {
@@ -6248,6 +6250,7 @@ struct ChordstreamPreviewKey {
 struct GoToDialog {
     value: String,
     error: Option<String>,
+    request_focus: bool,
 }
 
 struct PatternLibraryState {
@@ -6296,6 +6299,7 @@ struct AudioEditorDialog {
     seconds: String,
     at_end: bool,
     error: Option<String>,
+    request_focus: bool,
 }
 
 struct SongListDialog {
@@ -6878,6 +6882,7 @@ pub struct EditorApp {
     marker_drag_grab_offset: i64,
     view_height: f32,
     subbeat_fraction: Option<String>,
+    subbeat_fraction_focus: bool,
     permute_columns_dialog: Option<PermuteColumnsDialog>,
     super_shuffle_soft_dialog: Option<SuperShuffleSoftDialog>,
     retract_extend_holds_dialog: Option<RetractExtendHoldsDialog>,
@@ -7607,6 +7612,7 @@ impl EditorApp {
             marker_drag_grab_offset: 0,
             view_height: 1.0,
             subbeat_fraction: None,
+            subbeat_fraction_focus: false,
             permute_columns_dialog: None,
             super_shuffle_soft_dialog: None,
             retract_extend_holds_dialog: None,
@@ -10810,31 +10816,24 @@ impl EditorApp {
     }
 
     /// When true, the chart does not receive pointer input and most editor hotkeys are gated
-    /// (`editor_ready`). The pattern library is not included so you can keep editing while it is open.
+    /// (`editor_ready`). Open tool windows do not set this: the chart stays editable unless a
+    /// field, slider, picker, or other input is active.
     fn blocks_editor_pointer(&self) -> bool {
-        self.suppress_editor_pointer
-            || self.autofill_dialog
-            || self.grow_dialog
-            || self.subbeat_fraction.is_some()
-            || self.permute_columns_dialog.is_some()
-            || self.super_shuffle_soft_dialog.is_some()
-            || self.retract_extend_holds_dialog.is_some()
-            || self.generate_mines_dialog.is_some()
-            || self.generate_chordstream_dialog.is_some()
-            || self.go_to_dialog.is_some()
-            || self.comment_dialog.is_some()
-            || self.wipe_comments_dialog
-            || self.show_options
-            || self.show_appearance
-            || self.show_hotkeys
-            || self.show_about
-            || self.show_manual
-            || self.show_restore_backup
-            || self.wave_filter_dialog.is_some()
-            || self.audio_editor.is_some()
-            || self.song_properties.is_some()
-            || self.difficulty_meters.is_some()
-            || self.show_level_manager
+        self.suppress_editor_pointer || self.wipe_comments_dialog
+    }
+
+    /// A click on the chart takes the keyboard back from an open window.
+    fn release_window_input_for_editor_click(&self, ctx: &egui::Context) {
+        let pressed = ctx.input(|input| {
+            input.pointer.primary_pressed() || input.pointer.secondary_pressed()
+        });
+        if !pressed || !self.pointer_targets_editor(ctx) {
+            return;
+        }
+        if let Some(id) = ctx.memory(|memory| memory.focused()) {
+            ctx.memory_mut(|memory| memory.surrender_focus(id));
+        }
+        ctx.memory_mut(|memory| memory.close_popup());
     }
 
     fn hovered_floating_level(&self, ctx: &egui::Context) -> Option<usize> {
@@ -11124,6 +11123,7 @@ impl EditorApp {
         self.go_to_dialog = Some(GoToDialog {
             value: self.cursor_sample.to_string(),
             error: None,
+            request_focus: true,
         });
     }
 
@@ -36575,11 +36575,15 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     self.use_program_button_text(ui);
                     ui.horizontal(|ui| {
                         ui.label("Fraction:");
-                        ui.add(
+                        let field = ui.add(
                             egui::TextEdit::singleline(&mut value)
                                 .desired_width(55.0)
                                 .hint_text("24"),
                         );
+                        if self.subbeat_fraction_focus {
+                            field.request_focus();
+                            self.subbeat_fraction_focus = false;
+                        }
                         ui.label("out of 48");
                     });
                     ui.label("8th: 24   Triplets: 16, 32   16ths: 12, 24, 36");
@@ -36606,6 +36610,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             }
             if open && !cancel {
                 self.subbeat_fraction = Some(value);
+            } else {
+                self.subbeat_fraction_focus = false;
             }
         }
 
@@ -36632,11 +36638,15 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     });
                     ui.horizontal(|ui| {
                         ui.label("Go to:");
-                        ui.add(
+                        let field = ui.add(
                             egui::TextEdit::singleline(&mut dialog.value)
                                 .desired_width(160.0)
                                 .hint_text("427719"),
                         );
+                        if dialog.request_focus {
+                            field.request_focus();
+                            dialog.request_focus = false;
+                        }
                     });
                     if let Some(error) = &dialog.error {
                         ui.colored_label(Color32::from_rgb(255, 120, 120), error);
@@ -36679,11 +36689,15 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     ));
                     ui.horizontal(|ui| {
                         ui.label("Permutation:");
-                        ui.add(
+                        let field = ui.add(
                             egui::TextEdit::singleline(&mut dialog.value)
                                 .desired_width(120.0)
                                 .hint_text(identity_permutation_digits(lanes)),
                         );
+                        if dialog.request_focus {
+                            field.request_focus();
+                            dialog.request_focus = false;
+                        }
                     });
                     if ui.button("Random permutation").clicked() {
                         let seed = std::time::SystemTime::now()
@@ -37665,6 +37679,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             background: song.background.clone(),
             banner: song.banner.clone(),
             cd_title: song.cd_title.clone(),
+            request_focus: true,
         });
     }
 
@@ -37718,7 +37733,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
         Ok(())
     }
 
-    fn properties_text_row(ui: &mut egui::Ui, label: &str, value: &mut String, label_width: f32) {
+    fn properties_text_row(
+        ui: &mut egui::Ui,
+        label: &str,
+        value: &mut String,
+        label_width: f32,
+    ) -> egui::Response {
         ui.horizontal(|ui| {
             Self::properties_label(ui, label, label_width);
             let width = ui.available_width();
@@ -37727,7 +37747,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 egui::TextEdit::singleline(value).desired_width(width),
             ));
             Self::keep_tab_for_ime(ui, &response);
-        });
+            response
+        })
+        .inner
     }
 
     /// Fixed-width form label. The text starts at the left of the column.
@@ -37963,7 +37985,11 @@ self.document.is_some(), egui::Button::new("Properties…"))
 
                 ui.strong("File Info");
                 ui.add_space(2.0);
-                Self::properties_text_row(ui, "Song Title", &mut draft.title, LABEL_WIDTH);
+                let title = Self::properties_text_row(ui, "Song Title", &mut draft.title, LABEL_WIDTH);
+                if draft.request_focus {
+                    title.request_focus();
+                    draft.request_focus = false;
+                }
                 Self::properties_text_row(ui, "Song Subtitle", &mut draft.subtitle, LABEL_WIDTH);
                 Self::properties_text_row(ui, "Song Artist", &mut draft.artist, LABEL_WIDTH);
                 Self::properties_text_row(ui, "Credits", &mut draft.credit, LABEL_WIDTH);
@@ -38163,6 +38189,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             seconds: "1".to_owned(),
             at_end: false,
             error: None,
+            request_focus: true,
         });
     }
 
@@ -38186,11 +38213,15 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 ui.set_min_width(330.0);
                 ui.horizontal(|ui| {
                     ui.label("Add");
-                    ui.add(
+                    let seconds = ui.add(
                         egui::TextEdit::singleline(&mut dialog.seconds)
                             .desired_width(64.0)
                             .id(egui::Id::new("audio-editor-seconds")),
                     );
+                    if dialog.request_focus {
+                        seconds.request_focus();
+                        dialog.request_focus = false;
+                    }
                     ui.label("seconds of silence");
                 });
                 ui.add_space(8.0);
@@ -46694,6 +46725,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             lanes,
             value: identity_permutation_digits(lanes),
             error: None,
+            request_focus: true,
         });
     }
 
@@ -49784,6 +49816,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.grow_dialog = false;
         } else if self.subbeat_fraction.is_some() {
             self.subbeat_fraction = None;
+            self.subbeat_fraction_focus = false;
         } else if self.permute_columns_dialog.is_some() {
             self.permute_columns_dialog = None;
         } else if self.super_shuffle_soft_dialog.is_some() {
@@ -50684,14 +50717,16 @@ self.document.is_some(), egui::Button::new("Properties…"))
     fn skip_editor_hotkeys_from(
         wants_keyboard_input: bool,
         chart_info_notes_focused: bool,
+        popup_open: bool,
     ) -> bool {
-        wants_keyboard_input || chart_info_notes_focused
+        wants_keyboard_input || chart_info_notes_focused || popup_open
     }
 
     fn skip_editor_hotkeys(ctx: &egui::Context) -> bool {
         Self::skip_editor_hotkeys_from(
             ctx.wants_keyboard_input(),
             ctx.memory(|memory| memory.has_focus(egui::Id::new(CHART_INFO_MSD_NOTES_ID))),
+            ctx.memory(|memory| memory.any_popup_open()) || ctx.is_context_menu_open(),
         )
     }
 
@@ -50789,13 +50824,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.pending_tab_hotkey_presses.clear();
         }
         self.replay_withheld_tab_hotkeys(ctx);
-        if self.show_hotkeys {
-            if self.hotkey_capture.is_some() {
-                self.capture_hotkey_if_needed(ctx);
-            } else if self.close_modal_on_escape(ctx) {
-                self.follow_playback(ctx);
-                return;
-            }
+        self.release_window_input_for_editor_click(ctx);
+        if self.hotkey_capture.is_some() {
+            self.capture_hotkey_if_needed(ctx);
             self.follow_playback(ctx);
             return;
         }
@@ -50814,9 +50845,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         // File-metadata fields, Chart Information notes, and the manual search
         // box share the keyboard with editor chords (Space, letters, Ctrl+S).
         // Leave those keys for the text fields.
-        if self.song_properties.is_some()
-            || self.comment_dialog.is_some()
-            || self.wipe_comments_dialog
+        if self.wipe_comments_dialog
             || Self::skip_editor_hotkeys(ctx)
             || Self::manual_search_has_focus(ctx)
         {
@@ -50988,10 +51017,6 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if self.consume_action(ctx, Action::ShowShortcuts) {
             self.show_keyboard_shortcuts = true;
         }
-        if self.show_keyboard_shortcuts {
-            self.follow_playback(ctx);
-            return;
-        }
         if self.consume_action(ctx, Action::OpenFolder) {
             self.open_folder_dialog();
         } else if self.consume_action(ctx, Action::Open) {
@@ -51086,7 +51111,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if self.consume_action(ctx, Action::NoteSizeLarger) {
             self.note_size_larger();
         }
-        let editor_ready = !ctx.wants_keyboard_input() && !self.blocks_editor_pointer();
+        let editor_ready = !Self::skip_editor_hotkeys(ctx) && !self.blocks_editor_pointer();
         let chart_shortcuts_enabled = editor_ready && self.focused_chart_index().is_some();
         let navigation_shortcuts_enabled =
             editor_ready && matches!(self.mode, EditorMode::Chart(_) | EditorMode::Sync);
@@ -51490,6 +51515,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
         if let Some(text) = fraction {
             self.subbeat_fraction = Some(text);
+            self.subbeat_fraction_focus = true;
         }
         if grow {
             if let Some(bpm) = grow_bpm {
@@ -61960,9 +61986,25 @@ mod tests {
 
     #[test]
     fn chart_info_feedback_notes_block_editor_hotkeys() {
-        assert!(EditorApp::skip_editor_hotkeys_from(true, false));
-        assert!(EditorApp::skip_editor_hotkeys_from(false, true));
-        assert!(!EditorApp::skip_editor_hotkeys_from(false, false));
+        assert!(EditorApp::skip_editor_hotkeys_from(true, false, false));
+        assert!(EditorApp::skip_editor_hotkeys_from(false, true, false));
+        assert!(EditorApp::skip_editor_hotkeys_from(false, false, true));
+        assert!(!EditorApp::skip_editor_hotkeys_from(false, false, false));
+    }
+
+    #[test]
+    fn open_tool_windows_do_not_block_chart_editing() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx));
+        app.show_options = true;
+        app.show_level_manager = true;
+        app.show_hotkeys = true;
+        app.show_manual = true;
+        app.show_appearance = true;
+        app.show_chart_info = true;
+        assert!(!app.blocks_editor_pointer());
+        app.wipe_comments_dialog = true;
+        assert!(app.blocks_editor_pointer());
     }
 
     #[test]
