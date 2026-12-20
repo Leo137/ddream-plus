@@ -7045,6 +7045,15 @@ pub struct EditorApp {
     /// Tab presses held back from egui focus navigation and replayed in
     /// [`Self::handle_global_input`] so bound Tab hotkeys still run.
     pending_tab_hotkey_presses: Vec<egui::Modifiers>,
+    /// Wheel and extra-button events held back from egui so a bound hotkey
+    /// can run instead of scrolling, zooming, or clicking.
+    pending_pointer_hotkey_events: Vec<Event>,
+    /// Buttons whose press was withheld; the matching release is withheld too.
+    withheld_pointer_buttons: [bool; 5],
+    pending_wheel_hotkey_chords: Vec<KeyChord>,
+    hotkey_wheel_line_accum: f32,
+    hotkey_wheel_accum_mods: Option<(bool, bool, bool)>,
+    hotkey_capture_wheel_accum: f32,
     show_restore_backup: bool,
     restore_backups: Vec<crate::backup::BackupEntry>,
     restore_selected: Option<usize>,
@@ -7747,6 +7756,12 @@ impl EditorApp {
             hotkey_capture: None,
             hotkey_warning: None,
             pending_tab_hotkey_presses: Vec::new(),
+            pending_pointer_hotkey_events: Vec::new(),
+            withheld_pointer_buttons: [false; 5],
+            pending_wheel_hotkey_chords: Vec::new(),
+            hotkey_wheel_line_accum: 0.0,
+            hotkey_wheel_accum_mods: None,
+            hotkey_capture_wheel_accum: 0.0,
             show_restore_backup: false,
             restore_backups: Vec::new(),
             restore_selected: None,
@@ -19984,6 +19999,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
         let mut cancel = false;
         let mut assigned = None;
+        let line_speed = ctx.options(|options| options.line_scroll_speed);
+        let mut wheel_accum = self.hotkey_capture_wheel_accum;
         ctx.input(|input| {
             for event in &input.events {
                 if matches!(
@@ -19997,16 +20014,36 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     cancel = true;
                     break;
                 }
-                if let Some(chord) =
-                    Self::chord_from_hotkey_capture_event(event, &input.modifiers)
-                {
+                if let Some(chord) = Self::chord_from_hotkey_capture_event_with_speed(
+                    event,
+                    &input.modifiers,
+                    line_speed,
+                ) {
                     assigned = Some(chord);
                     break;
                 }
+                if let Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                } = event
+                {
+                    wheel_accum += Self::wheel_event_lines(*unit, *delta, line_speed);
+                    let steps = wheel_accum.trunc();
+                    if steps != 0.0 {
+                        if let Some(name) = Self::wheel_hotkey_name(steps) {
+                            assigned = Some(Self::chord_from_modifiers(name, modifiers));
+                            wheel_accum = 0.0;
+                            break;
+                        }
+                    }
+                }
             }
         });
+        self.hotkey_capture_wheel_accum = wheel_accum;
         if cancel {
             self.pattern_library_state.hotkey_capture = false;
+            self.hotkey_capture_wheel_accum = 0.0;
             ctx.input_mut(|input| {
                 input.consume_key(input.modifiers, Key::Escape);
             });
@@ -20022,10 +20059,18 @@ self.document.is_some(), egui::Button::new("Properties…"))
             }
             let mut removed = false;
             input.events.retain(|event| {
+                if Self::capture_event_consumed_by_chord(event, &chord) {
+                    return false;
+                }
                 if removed {
                     return true;
                 }
-                if Self::chord_from_hotkey_capture_event(event, &frame_modifiers).as_ref()
+                if Self::chord_from_hotkey_capture_event_with_speed(
+                    event,
+                    &frame_modifiers,
+                    line_speed,
+                )
+                .as_ref()
                     == Some(&chord)
                 {
                     removed = true;
@@ -20034,6 +20079,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 true
             });
         });
+        self.hotkey_capture_wheel_accum = 0.0;
         self.pattern_library_state.hotkey_capture = false;
         self.pattern_library_commit_hotkey(chord);
     }
@@ -20822,7 +20868,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                                     if capturing {
                                         ui.colored_label(
                                             Color32::from_rgb(255, 200, 120),
-                                            "Press a key combination… (Esc to cancel)",
+                                            "Press a key, wheel, or mouse button… (Esc to cancel)",
                                         );
                                     } else if let Some(pattern) =
                                         self.pattern_library_state.loaded.as_ref()
@@ -20924,6 +20970,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
         if assign_hotkey_clicked {
             self.pattern_library_state.hotkey_capture = true;
+            self.hotkey_capture_wheel_accum = 0.0;
         }
         if clear_hotkey_clicked {
             self.pattern_library_clear_hotkey();
@@ -42981,7 +43028,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             chord_label(
                                 ui,
                                 egui::RichText::new(if capturing_this {
-                                    "Press a key…".to_owned()
+                                    "Press a key, wheel, or mouse button…".to_owned()
                                 } else {
                                     chord.display()
                                 })
@@ -43096,7 +43143,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         |ui| {
                             Self::appearance_window_label(
                                 ui,
-                                "Click Set, then press a key. Escape cancels capture. Clear removes a binding.",
+                                "Click Set, then press a key, roll the wheel, or press the middle or side mouse buttons. Escape cancels capture. Clear removes a binding.",
                             );
                             if let Some(text) = &warning {
                                 ui.colored_label(notice, text);
@@ -43126,6 +43173,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if let Some((action, index)) = capture {
             self.hotkey_capture = Some((action, index));
             self.hotkey_warning = None;
+            self.hotkey_capture_wheel_accum = 0.0;
         }
         if let Some((action, index)) = clear {
             if let Some(chords) = self.editor_options.hotkeys.get_mut(&action) {
@@ -49450,6 +49498,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
                                 ("Shift+wheel", "Move by two notes of the current snap"),
                                 ("Shift+wheel in Sync", "Nudge the sync tail by a larger step"),
                                 ("Ctrl+wheel", "Adjust the region BPM"),
+                                (
+                                    "Tools → Hotkeys",
+                                    "Wheel, middle click, and side mouse buttons can be bound",
+                                ),
                                 ("Middle click", "Insert a quarter-note beat in Sync"),
                                 ("Shift+Middle click", "Insert a subbeat in Sync"),
                                 ("Hold lane key and move", "Create or extend a hold"),
@@ -50283,6 +50335,210 @@ self.document.is_some(), egui::Button::new("Properties…"))
         )
     }
 
+    fn pointer_button_hotkey_name(button: PointerButton) -> Option<&'static str> {
+        Some(match button {
+            PointerButton::Middle => "MouseMiddle",
+            PointerButton::Extra1 => "Mouse4",
+            PointerButton::Extra2 => "Mouse5",
+            PointerButton::Primary | PointerButton::Secondary => return None,
+        })
+    }
+
+    fn pointer_button_from_hotkey_name(name: &str) -> Option<PointerButton> {
+        Some(match input::canonical_pointer_key(name)? {
+            "MouseMiddle" => PointerButton::Middle,
+            "Mouse4" => PointerButton::Extra1,
+            "Mouse5" => PointerButton::Extra2,
+            _ => return None,
+        })
+    }
+
+    fn wheel_event_lines(unit: MouseWheelUnit, delta: egui::Vec2, line_scroll_speed: f32) -> f32 {
+        let speed = line_scroll_speed.max(1.0);
+        match unit {
+            MouseWheelUnit::Line | MouseWheelUnit::Page => delta.y,
+            MouseWheelUnit::Point => delta.y / speed,
+        }
+    }
+
+    /// Positive wheel Y is away from the user, which this editor already treats
+    /// as one snap of wheel-up scrolling.
+    fn wheel_hotkey_name(lines: f32) -> Option<&'static str> {
+        if lines > 0.0 {
+            Some("WheelUp")
+        } else if lines < 0.0 {
+            Some("WheelDown")
+        } else {
+            None
+        }
+    }
+
+    fn pointer_hotkey_keys_match(chord_key: &str, event_key: &str) -> bool {
+        match (
+            input::canonical_pointer_key(chord_key),
+            input::canonical_pointer_key(event_key),
+        ) {
+            (Some(left), Some(right)) => left == right,
+            _ => false,
+        }
+    }
+
+    fn pointer_modifiers_match(chord: &KeyChord, modifiers: &egui::Modifiers, exact: bool) -> bool {
+        let matches = if exact {
+            egui::Modifiers::matches_exact
+        } else {
+            egui::Modifiers::matches_logically
+        };
+        if matches(modifiers, Self::chord_modifiers(chord)) {
+            return true;
+        }
+        chord.ctrl && matches(modifiers, Self::chord_command_modifiers(chord))
+    }
+
+    fn pointer_chord_yields_to_more_specific(
+        bindings: &BTreeMap<Action, Vec<KeyChord>>,
+        chord: &KeyChord,
+        event_key: &str,
+        modifiers: &egui::Modifiers,
+    ) -> bool {
+        if !Self::pointer_hotkey_keys_match(&chord.key, event_key)
+            || !Self::pointer_modifiers_match(chord, modifiers, false)
+            || Self::pointer_modifiers_match(chord, modifiers, true)
+        {
+            return false;
+        }
+        bindings.values().flatten().any(|other| {
+            Self::pointer_hotkey_keys_match(&other.key, event_key)
+                && Self::pointer_modifiers_match(other, modifiers, true)
+        })
+    }
+
+    fn pointer_chord_matches_event(
+        bindings: &BTreeMap<Action, Vec<KeyChord>>,
+        chord: &KeyChord,
+        event_key: &str,
+        modifiers: &egui::Modifiers,
+    ) -> bool {
+        if !Self::pointer_hotkey_keys_match(&chord.key, event_key) {
+            return false;
+        }
+        if Self::pointer_modifiers_match(chord, modifiers, true) {
+            return true;
+        }
+        Self::pointer_modifiers_match(chord, modifiers, false)
+            && !Self::pointer_chord_yields_to_more_specific(bindings, chord, event_key, modifiers)
+    }
+
+    fn wheel_hotkey_notches_id() -> egui::Id {
+        egui::Id::new("wheel-hotkey-notches")
+    }
+
+    fn wheel_hotkey_notches(ctx: &egui::Context) -> Vec<KeyChord> {
+        ctx.data(|data| {
+            data.get_temp::<Vec<KeyChord>>(Self::wheel_hotkey_notches_id())
+                .unwrap_or_default()
+        })
+    }
+
+    fn set_wheel_hotkey_notches(ctx: &egui::Context, notches: Vec<KeyChord>) {
+        ctx.data_mut(|data| {
+            data.insert_temp(Self::wheel_hotkey_notches_id(), notches);
+        });
+    }
+
+    fn consume_pointer_chord(
+        ctx: &egui::Context,
+        bindings: &BTreeMap<Action, Vec<KeyChord>>,
+        chord: &KeyChord,
+    ) -> bool {
+        if let Some(button) = Self::pointer_button_from_hotkey_name(&chord.key) {
+            return ctx.input_mut(|input| {
+                let mut found = false;
+                input.events.retain(|event| {
+                    if found {
+                        return true;
+                    }
+                    let Event::PointerButton {
+                        button: pressed_button,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } = event
+                    else {
+                        return true;
+                    };
+                    if *pressed_button != button
+                        || !Self::pointer_chord_matches_event(
+                            bindings,
+                            chord,
+                            Self::pointer_button_hotkey_name(*pressed_button).unwrap_or(""),
+                            modifiers,
+                        )
+                    {
+                        return true;
+                    }
+                    found = true;
+                    false
+                });
+                found
+            });
+        }
+        let Some(wheel_key) = input::canonical_pointer_key(&chord.key) else {
+            return false;
+        };
+        if wheel_key != "WheelUp" && wheel_key != "WheelDown" {
+            return false;
+        }
+        let mut notches = Self::wheel_hotkey_notches(ctx);
+        if let Some(index) = notches.iter().position(|notch| {
+            Self::pointer_chord_matches_event(
+                bindings,
+                chord,
+                &notch.key,
+                &egui::Modifiers {
+                    ctrl: notch.ctrl,
+                    shift: notch.shift,
+                    alt: notch.alt,
+                    ..Default::default()
+                },
+            )
+        }) {
+            notches.remove(index);
+            Self::set_wheel_hotkey_notches(ctx, notches);
+            return true;
+        }
+        let line_speed = ctx.options(|options| options.line_scroll_speed);
+        ctx.input_mut(|input| {
+            let mut found = false;
+            input.events.retain(|event| {
+                if found {
+                    return true;
+                }
+                let Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                } = event
+                else {
+                    return true;
+                };
+                let lines = Self::wheel_event_lines(*unit, *delta, line_speed);
+                if lines.abs() < 1.0 {
+                    return true;
+                }
+                let Some(name) = Self::wheel_hotkey_name(lines) else {
+                    return true;
+                };
+                if !Self::pointer_chord_matches_event(bindings, chord, name, modifiers) {
+                    return true;
+                }
+                found = true;
+                false
+            });
+            found
+        })
+    }
+
     fn chords_for(&self, action: Action) -> &[KeyChord] {
         self.editor_options
             .hotkeys
@@ -50308,6 +50564,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         bindings: &BTreeMap<Action, Vec<KeyChord>>,
         chord: &KeyChord,
     ) -> bool {
+        if input::is_pointer_hotkey_key(&chord.key) {
+            return Self::consume_pointer_chord(ctx, bindings, chord);
+        }
         let Some(key) = Self::key_from_name(&chord.key) else {
             return false;
         };
@@ -50569,6 +50828,14 @@ self.document.is_some(), egui::Button::new("Properties…"))
         event: &Event,
         frame_modifiers: &egui::Modifiers,
     ) -> Option<KeyChord> {
+        Self::chord_from_hotkey_capture_event_with_speed(event, frame_modifiers, 40.0)
+    }
+
+    fn chord_from_hotkey_capture_event_with_speed(
+        event: &Event,
+        frame_modifiers: &egui::Modifiers,
+        line_scroll_speed: f32,
+    ) -> Option<KeyChord> {
         match event {
             Event::Key {
                 key,
@@ -50587,6 +50854,27 @@ self.document.is_some(), egui::Button::new("Properties…"))
             Event::Cut => Some(Self::chord_from_modifiers("X", frame_modifiers)),
             Event::Copy => Some(Self::chord_from_modifiers("C", frame_modifiers)),
             Event::Paste(_) => Some(Self::chord_from_modifiers("V", frame_modifiers)),
+            Event::PointerButton {
+                button,
+                pressed: true,
+                modifiers,
+                ..
+            } => {
+                let name = Self::pointer_button_hotkey_name(*button)?;
+                Some(Self::chord_from_modifiers(name, modifiers))
+            }
+            Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+            } => {
+                let lines = Self::wheel_event_lines(*unit, *delta, line_scroll_speed);
+                if lines.abs() < 1.0 {
+                    return None;
+                }
+                let name = Self::wheel_hotkey_name(lines)?;
+                Some(Self::chord_from_modifiers(name, modifiers))
+            }
             _ => None,
         }
     }
@@ -50597,6 +50885,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
         };
         let mut cancel = false;
         let mut assigned = None;
+        let line_speed = ctx.options(|options| options.line_scroll_speed);
+        let mut wheel_accum = self.hotkey_capture_wheel_accum;
         ctx.input(|input| {
             for event in &input.events {
                 if matches!(
@@ -50610,16 +50900,36 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     cancel = true;
                     break;
                 }
-                if let Some(chord) =
-                    Self::chord_from_hotkey_capture_event(event, &input.modifiers)
-                {
+                if let Some(chord) = Self::chord_from_hotkey_capture_event_with_speed(
+                    event,
+                    &input.modifiers,
+                    line_speed,
+                ) {
                     assigned = Some(chord);
                     break;
                 }
+                if let Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                } = event
+                {
+                    wheel_accum += Self::wheel_event_lines(*unit, *delta, line_speed);
+                    let steps = wheel_accum.trunc();
+                    if steps != 0.0 {
+                        if let Some(name) = Self::wheel_hotkey_name(steps) {
+                            assigned = Some(Self::chord_from_modifiers(name, modifiers));
+                            wheel_accum = 0.0;
+                            break;
+                        }
+                    }
+                }
             }
         });
+        self.hotkey_capture_wheel_accum = wheel_accum;
         if cancel {
             self.hotkey_capture = None;
+            self.hotkey_capture_wheel_accum = 0.0;
             ctx.input_mut(|input| {
                 input.consume_key(input.modifiers, Key::Escape);
             });
@@ -50635,10 +50945,18 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 }
                 let mut removed = false;
                 input.events.retain(|event| {
+                    if Self::capture_event_consumed_by_chord(event, &chord) {
+                        return false;
+                    }
                     if removed {
                         return true;
                     }
-                    if Self::chord_from_hotkey_capture_event(event, &frame_modifiers).as_ref()
+                    if Self::chord_from_hotkey_capture_event_with_speed(
+                        event,
+                        &frame_modifiers,
+                        line_speed,
+                    )
+                    .as_ref()
                         == Some(&chord)
                     {
                         removed = true;
@@ -50649,7 +50967,174 @@ self.document.is_some(), egui::Button::new("Properties…"))
             });
             self.assign_hotkey(action, index, chord);
             self.hotkey_capture = None;
+            self.hotkey_capture_wheel_accum = 0.0;
         }
+    }
+
+    fn capture_event_consumed_by_chord(event: &Event, chord: &KeyChord) -> bool {
+        match input::canonical_pointer_key(&chord.key) {
+            Some("WheelUp" | "WheelDown") => matches!(event, Event::MouseWheel { .. }),
+            Some(button_name) => matches!(
+                event,
+                Event::PointerButton { button, .. }
+                    if Self::pointer_button_hotkey_name(*button) == Some(button_name)
+            ),
+            None => false,
+        }
+    }
+
+    fn pointer_hotkey_claimed(
+        bindings: &BTreeMap<Action, Vec<KeyChord>>,
+        pattern_bindings: &[(KeyChord, PathBuf)],
+        event_key: &str,
+        modifiers: &egui::Modifiers,
+    ) -> bool {
+        let claimed = |chord: &KeyChord| {
+            Self::pointer_chord_matches_event(bindings, chord, event_key, modifiers)
+        };
+        bindings.values().flatten().any(claimed)
+            || pattern_bindings.iter().any(|(chord, _)| claimed(chord))
+    }
+
+    fn withhold_pointer_hotkeys(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.pending_pointer_hotkey_events.clear();
+        let capturing = self.hotkey_capture.is_some() || self.pattern_library_state.hotkey_capture;
+        if !capturing && Self::skip_editor_hotkeys(ctx) {
+            raw_input.events.retain(|event| {
+                let Event::PointerButton {
+                    button,
+                    pressed: false,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                let index = *button as usize;
+                if self
+                    .withheld_pointer_buttons
+                    .get(index)
+                    .copied()
+                    .unwrap_or(false)
+                {
+                    self.withheld_pointer_buttons[index] = false;
+                    return false;
+                }
+                true
+            });
+            return;
+        }
+        if !capturing {
+            self.pattern_library_ensure_hotkeys_loaded();
+        }
+        let line_speed = ctx.options(|options| options.line_scroll_speed);
+        let bindings = self.editor_options.hotkeys.clone();
+        let pattern_bindings = self.pattern_library_state.hotkey_bindings.clone();
+        raw_input.events.retain(|event| match event {
+            Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+            } => {
+                let lines = Self::wheel_event_lines(*unit, *delta, line_speed);
+                let Some(name) = Self::wheel_hotkey_name(lines) else {
+                    return true;
+                };
+                if capturing
+                    || Self::pointer_hotkey_claimed(&bindings, &pattern_bindings, name, modifiers)
+                {
+                    self.pending_pointer_hotkey_events.push(event.clone());
+                    return false;
+                }
+                true
+            }
+            Event::PointerButton {
+                button,
+                pressed,
+                modifiers,
+                ..
+            } => {
+                let index = *button as usize;
+                if !*pressed {
+                    if self
+                        .withheld_pointer_buttons
+                        .get(index)
+                        .copied()
+                        .unwrap_or(false)
+                    {
+                        self.withheld_pointer_buttons[index] = false;
+                        return false;
+                    }
+                    return true;
+                }
+                let Some(name) = Self::pointer_button_hotkey_name(*button) else {
+                    return true;
+                };
+                if capturing
+                    || Self::pointer_hotkey_claimed(&bindings, &pattern_bindings, name, modifiers)
+                {
+                    if index < self.withheld_pointer_buttons.len() {
+                        self.withheld_pointer_buttons[index] = true;
+                    }
+                    self.pending_pointer_hotkey_events.push(event.clone());
+                    return false;
+                }
+                true
+            }
+            _ => true,
+        });
+    }
+
+    fn replay_withheld_pointer_hotkeys(&mut self, ctx: &egui::Context) {
+        if self.pending_pointer_hotkey_events.is_empty() {
+            return;
+        }
+        let events = std::mem::take(&mut self.pending_pointer_hotkey_events);
+        ctx.input_mut(|input| {
+            input.events.extend(events);
+        });
+    }
+
+    fn collect_wheel_hotkey_notches(&mut self, ctx: &egui::Context) {
+        let line_speed = ctx.options(|options| options.line_scroll_speed);
+        let bindings = self.editor_options.hotkeys.clone();
+        let pattern_bindings = self.pattern_library_state.hotkey_bindings.clone();
+        let mut notches = Self::wheel_hotkey_notches(ctx);
+        ctx.input_mut(|input| {
+            input.events.retain(|event| {
+                let Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                } = event
+                else {
+                    return true;
+                };
+                let lines = Self::wheel_event_lines(*unit, *delta, line_speed);
+                let Some(name) = Self::wheel_hotkey_name(lines) else {
+                    return true;
+                };
+                if !Self::pointer_hotkey_claimed(&bindings, &pattern_bindings, name, modifiers) {
+                    return true;
+                }
+                let mods = (
+                    modifiers.ctrl || modifiers.command,
+                    modifiers.shift,
+                    modifiers.alt,
+                );
+                if self.hotkey_wheel_accum_mods != Some(mods) {
+                    self.hotkey_wheel_line_accum = 0.0;
+                    self.hotkey_wheel_accum_mods = Some(mods);
+                }
+                self.hotkey_wheel_line_accum += lines;
+                let steps = Self::take_discrete_wheel_steps(&mut self.hotkey_wheel_line_accum, 0.0);
+                for _ in 0..steps.abs() {
+                    let key = if steps > 0 { "WheelUp" } else { "WheelDown" };
+                    notches.push(Self::chord_from_modifiers(key, modifiers));
+                }
+                false
+            });
+        });
+        Self::set_wheel_hotkey_notches(ctx, notches);
     }
 
     fn consume_event(ctx: &egui::Context, matches: impl Fn(&Event) -> bool) -> bool {
@@ -51051,6 +51536,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             }
         }
         self.handle_pattern_hotkey_insert(ctx);
+        self.pending_wheel_hotkey_chords = Self::wheel_hotkey_notches(ctx);
     }
 
     fn handle_global_input(&mut self, ctx: &egui::Context) {
@@ -51058,6 +51544,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.pending_tab_hotkey_presses.clear();
         }
         self.replay_withheld_tab_hotkeys(ctx);
+        self.replay_withheld_pointer_hotkeys(ctx);
+        Self::set_wheel_hotkey_notches(ctx, self.pending_wheel_hotkey_chords.clone());
         self.release_window_input_for_editor_click(ctx);
         if self.hotkey_capture.is_some() {
             self.capture_hotkey_if_needed(ctx);
@@ -51083,9 +51571,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
             || Self::skip_editor_hotkeys(ctx)
             || Self::manual_search_has_focus(ctx)
         {
+            self.pending_wheel_hotkey_chords.clear();
+            Self::set_wheel_hotkey_notches(ctx, Vec::new());
             self.follow_playback(ctx);
             return;
         }
+        self.collect_wheel_hotkey_notches(ctx);
         if self.consume_action(ctx, Action::ToggleWaveLayer) {
             self.show_wave_layer = !self.show_wave_layer;
         }
@@ -52086,6 +52577,7 @@ impl eframe::App for EditorApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.release_pointer_on_focus_loss(ctx, raw_input);
         self.withhold_tab_from_focus_navigation(ctx, raw_input);
+        self.withhold_pointer_hotkeys(ctx, raw_input);
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -52185,6 +52677,8 @@ impl eframe::App for EditorApp {
         self.draw_requantize_dialog(ctx);
         self.draw_bg_dialog(ctx);
         self.draw_fps(ctx);
+        self.pending_wheel_hotkey_chords = Self::wheel_hotkey_notches(ctx);
+        Self::set_wheel_hotkey_notches(ctx, Vec::new());
         self.handle_pointer_scroll(ctx);
         self.tick_autosave(ctx);
         self.paint_logo_flash(ctx);
@@ -52688,6 +53182,168 @@ mod tests {
             ),
             Some(KeyChord::ctrl_shift("V"))
         );
+    }
+
+    #[test]
+    fn hotkey_capture_accepts_wheel_and_extra_mouse_buttons() {
+        use crate::input::KeyChord;
+        use eframe::egui::{Modifiers, PointerButton};
+
+        let ctrl = Modifiers {
+            ctrl: true,
+            command: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            EditorApp::chord_from_hotkey_capture_event(
+                &Event::MouseWheel {
+                    unit: MouseWheelUnit::Line,
+                    delta: Vec2::new(0.0, 1.0),
+                    modifiers: ctrl,
+                },
+                &ctrl
+            ),
+            Some(KeyChord::ctrl("WheelUp"))
+        );
+        assert_eq!(
+            EditorApp::chord_from_hotkey_capture_event(
+                &Event::MouseWheel {
+                    unit: MouseWheelUnit::Line,
+                    delta: Vec2::new(0.0, -1.0),
+                    modifiers: ctrl,
+                },
+                &ctrl
+            ),
+            Some(KeyChord::ctrl("WheelDown"))
+        );
+        assert_eq!(
+            EditorApp::chord_from_hotkey_capture_event(
+                &Event::PointerButton {
+                    pos: Pos2::ZERO,
+                    button: PointerButton::Middle,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+                &Modifiers::NONE
+            ),
+            Some(KeyChord::plain("MouseMiddle"))
+        );
+        assert_eq!(
+            EditorApp::chord_from_hotkey_capture_event(
+                &Event::PointerButton {
+                    pos: Pos2::ZERO,
+                    button: PointerButton::Extra1,
+                    pressed: true,
+                    modifiers: ctrl,
+                },
+                &ctrl
+            ),
+            Some(KeyChord::ctrl("Mouse4"))
+        );
+        assert_eq!(
+            EditorApp::chord_from_hotkey_capture_event(
+                &Event::PointerButton {
+                    pos: Pos2::ZERO,
+                    button: PointerButton::Extra2,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+                &Modifiers::NONE
+            ),
+            Some(KeyChord::plain("Mouse5"))
+        );
+        assert_eq!(
+            EditorApp::chord_from_hotkey_capture_event(
+                &Event::PointerButton {
+                    pos: Pos2::ZERO,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+                &Modifiers::NONE
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn wheel_and_mouse_button_hotkeys_consume_without_changing_defaults() {
+        use crate::input::{default_bindings, Action, KeyChord};
+        use eframe::egui::{Modifiers, PointerButton};
+
+        let defaults = default_bindings();
+        assert_eq!(
+            defaults[&Action::ZoomIn],
+            vec![KeyChord::plain("Plus"), KeyChord::ctrl("ArrowUp")]
+        );
+        assert_eq!(
+            defaults[&Action::ZoomOut],
+            vec![KeyChord::plain("Minus"), KeyChord::ctrl("ArrowDown")]
+        );
+
+        let mut bindings = defaults;
+        bindings.insert(
+            Action::ZoomIn,
+            vec![KeyChord::plain("Plus"), KeyChord::ctrl("WheelUp")],
+        );
+        bindings.insert(Action::ZoomOut, vec![KeyChord::ctrl("WheelDown")]);
+        bindings.insert(Action::PlayPause, vec![KeyChord::plain("MouseMiddle")]);
+
+        let ctrl = Modifiers {
+            ctrl: true,
+            command: true,
+            ..Modifiers::default()
+        };
+        let zoom_in = eframe::egui::Context::default();
+        zoom_in.input_mut(|input| {
+            input.modifiers = ctrl;
+            input.events.push(Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: Vec2::new(0.0, 1.0),
+                modifiers: ctrl,
+            });
+        });
+        assert!(EditorApp::consume_chord(
+            &zoom_in,
+            &bindings,
+            &KeyChord::ctrl("WheelUp")
+        ));
+        assert!(!EditorApp::consume_chord(
+            &zoom_in,
+            &bindings,
+            &KeyChord::ctrl("WheelUp")
+        ));
+
+        let zoom_out = eframe::egui::Context::default();
+        zoom_out.input_mut(|input| {
+            input.modifiers = ctrl;
+            input.events.push(Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: Vec2::new(0.0, -1.0),
+                modifiers: ctrl,
+            });
+        });
+        assert!(EditorApp::consume_chord(
+            &zoom_out,
+            &bindings,
+            &KeyChord::ctrl("WheelDown")
+        ));
+
+        let middle = eframe::egui::Context::default();
+        middle.input_mut(|input| {
+            input.events.push(Event::PointerButton {
+                pos: Pos2::ZERO,
+                button: PointerButton::Middle,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            });
+        });
+        assert!(EditorApp::consume_chord(
+            &middle,
+            &bindings,
+            &KeyChord::plain("MouseMiddle")
+        ));
+        assert!(middle.input(|input| input.events.is_empty()));
     }
 
     #[test]

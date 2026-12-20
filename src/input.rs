@@ -467,14 +467,42 @@ impl KeyChord {
         if self.alt {
             parts.push("Alt");
         }
-        let key = self
-            .key
-            .strip_prefix("Numpad")
-            .map(|digit| format!("Numpad {digit}"))
-            .unwrap_or_else(|| self.key.clone());
+        let key = display_key_name(&self.key);
         parts.push(&key);
         parts.join("+")
     }
+}
+
+/// Stored hotkey names stay compact (`WheelUp`, `Mouse4`). The Hotkeys pane
+/// shows the longer labels.
+fn display_key_name(key: &str) -> String {
+    match canonical_pointer_key(key) {
+        Some("WheelUp") => "Wheel Up".to_owned(),
+        Some("WheelDown") => "Wheel Down".to_owned(),
+        Some("MouseMiddle") => "Middle Click".to_owned(),
+        Some("Mouse4") => "Mouse 4".to_owned(),
+        Some("Mouse5") => "Mouse 5".to_owned(),
+        _ => key
+            .strip_prefix("Numpad")
+            .map(|digit| format!("Numpad {digit}"))
+            .unwrap_or_else(|| key.to_owned()),
+    }
+}
+
+/// Wheel and extra mouse buttons can be stored under a few spellings.
+pub fn canonical_pointer_key(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "WheelUp" | "Wheel Up" | "whUP" | "whUp" | "WHUP" => "WheelUp",
+        "WheelDown" | "Wheel Down" | "whDOWN" | "whDown" | "WHDOWN" => "WheelDown",
+        "MouseMiddle" | "Middle Click" | "MiddleClick" | "Mouse3" => "MouseMiddle",
+        "Mouse4" | "Mouse 4" | "Extra1" => "Mouse4",
+        "Mouse5" | "Mouse 5" | "Extra2" => "Mouse5",
+        _ => return None,
+    })
+}
+
+pub fn is_pointer_hotkey_key(name: &str) -> bool {
+    canonical_pointer_key(name).is_some()
 }
 
 /// Human-readable list of chords for one action, matching the Hotkeys pane.
@@ -946,6 +974,12 @@ mod tests {
             alt: true,
         };
         assert_eq!(all.display(), "Ctrl+Shift+Alt+A");
+        assert_eq!(KeyChord::ctrl("WheelUp").display(), "Ctrl+Wheel Up");
+        assert_eq!(KeyChord::ctrl("whDOWN").display(), "Ctrl+Wheel Down");
+        assert_eq!(KeyChord::plain("MouseMiddle").display(), "Middle Click");
+        assert_eq!(KeyChord::plain("Mouse4").display(), "Mouse 4");
+        assert_eq!(KeyChord::plain("Mouse5").display(), "Mouse 5");
+        assert_eq!(KeyChord::plain("Numpad1").display(), "Numpad 1");
     }
 
     #[test]
