@@ -9,7 +9,8 @@ use thiserror::Error;
 
 use crate::bg_changes::{format_bg_changes, layer_index_from_tag, merge_bg_changes_tag};
 use crate::model::{
-    lanes_for_step_type, BpmSegment, Chart, DelaySegment, Difficulty, DisplayBpm, FakeRegion,
+    canonical_step_type, lanes_for_step_type, BpmSegment, Chart, DelaySegment, Difficulty,
+    DisplayBpm, FakeRegion,
     LabelSegment, Note, NoteKind, RawTag, ScrollSegment, SmDocument, SpeedSegment, SplitTiming,
     StopSegment, WarpSegment, ROWS_PER_BEAT,
 };
@@ -311,7 +312,7 @@ fn ensure_split(chart: &mut Chart) -> &mut SplitTiming {
 /// `true` when the tag belongs to the open chart and was stored.
 fn apply_chart_tag(chart: &mut Chart, name: &str, tag: &RawTag) -> Result<bool, SmError> {
     match name {
-        "STEPSTYPE" => chart.step_type = tag.value.trim().to_owned(),
+        "STEPSTYPE" => chart.step_type = canonical_step_type(&tag.value),
         "DESCRIPTION" => chart.description = tag.value.trim().to_owned(),
         "DIFFICULTY" => chart.difficulty = Difficulty::parse(tag.value.trim()),
         "METER" => chart.meter = tag.value.trim().parse().unwrap_or(0),
@@ -523,7 +524,7 @@ fn ssc_rating_input(tags: &[RawTag]) -> ChartRatingInput {
                 difficulty = Difficulty::Edit;
                 meter = 0;
             }
-            "STEPSTYPE" => step_type = tag.value.trim().to_owned(),
+            "STEPSTYPE" => step_type = canonical_step_type(&tag.value),
             "DESCRIPTION" => description = tag.value.trim().to_owned(),
             "DIFFICULTY" => difficulty = Difficulty::parse(tag.value.trim()),
             "METER" => meter = tag.value.trim().parse().unwrap_or(0),
@@ -924,7 +925,7 @@ fn parse_chart(value: &str) -> Result<Chart, SmError> {
             "expected six colon-separated fields".to_owned(),
         ));
     }
-    let step_type = fields[0].trim().to_owned();
+    let step_type = canonical_step_type(fields[0]);
     let (notes, measure_rows) = notes_from_body(&step_type, fields[5]);
     Ok(Chart {
         step_type,
@@ -950,6 +951,7 @@ fn chart_from_body(
     meter: u16,
     body: &str,
 ) -> Chart {
+    let step_type = canonical_step_type(&step_type);
     let (notes, measure_rows) = notes_from_body(&step_type, body);
     Chart {
         step_type,
@@ -1071,7 +1073,7 @@ fn format_chart(chart: &Chart) -> String {
 fn format_chart_notes(chart: &Chart, notes: &BTreeMap<i64, Vec<Note>>) -> String {
     format!(
         "\n     {}:\n     {}:\n     {}:\n     {}:\n     {}:\n{}",
-        chart.step_type,
+        canonical_step_type(&chart.step_type),
         chart.description,
         chart.difficulty.as_sm(),
         chart.meter,
@@ -1423,7 +1425,11 @@ fn format_labels(segments: &[LabelSegment]) -> String {
 
 fn write_ssc_chart(output: &mut String, chart: &Chart) {
     let _ = writeln!(output, "#NOTEDATA:;");
-    let _ = writeln!(output, "#STEPSTYPE:{};", chart.step_type);
+    let _ = writeln!(
+        output,
+        "#STEPSTYPE:{};",
+        canonical_step_type(&chart.step_type)
+    );
     let _ = writeln!(output, "#DESCRIPTION:{};", escape_tag(&chart.description));
     let _ = writeln!(output, "#DIFFICULTY:{};", chart.difficulty.as_sm());
     let _ = writeln!(output, "#METER:{};", chart.meter);
@@ -1628,7 +1634,7 @@ mod tests {
 #TITLE:Popn Test;
 #BPMS:0=120;
 #NOTES:
-     popn-nine:
+     pnm-nine:
      :
      Hard:
      8:
@@ -1641,11 +1647,40 @@ mod tests {
 "#;
         let document = parse(source).expect("parse popn chart");
         let chart = &document.song.charts[0];
-        assert_eq!(chart.step_type, "popn-nine");
+        assert_eq!(chart.step_type, "pnm-nine");
         assert_eq!(chart.lane_count(), 9);
-        let reparsed = parse(&write(&document)).expect("round-trip popn chart");
+        let written = write(&document);
+        assert!(written.contains("pnm-nine"));
+        let reparsed = parse(&written).expect("round-trip popn chart");
+        assert_eq!(reparsed.song.charts[0].step_type, "pnm-nine");
         assert_eq!(reparsed.song.charts[0].lane_count(), 9);
         assert_eq!(reparsed.song.charts[0].notes, chart.notes);
+
+        let aliased = parse(&source.replace("pnm-nine", "popn-nine")).expect("parse popn-nine alias");
+        assert_eq!(aliased.song.charts[0].step_type, "pnm-nine");
+        assert_eq!(aliased.song.charts[0].lane_count(), 9);
+        assert!(write(&aliased).contains("pnm-nine"));
+
+        let ssc = r#"
+#VERSION:0.83;
+#TITLE:Popn SSC;
+#BPMS:0=120;
+#NOTEDATA:;
+#STEPSTYPE:popn-nine;
+#DIFFICULTY:Hard;
+#METER:8;
+#NOTES:
+100000000
+000010000
+000000001
+000000000
+;
+"#;
+        let ssc_document = parse(ssc).expect("parse popn-nine ssc alias");
+        assert_eq!(ssc_document.song.charts[0].step_type, "pnm-nine");
+        assert_eq!(ssc_document.song.charts[0].lane_count(), 9);
+        let ssc_written = write_simfile(&ssc_document, true).text;
+        assert!(ssc_written.contains("#STEPSTYPE:pnm-nine;"));
     }
 
     #[test]
@@ -1654,7 +1689,7 @@ mod tests {
 #TITLE:Popn Five;
 #BPMS:0=120;
 #NOTES:
-     popn-five:
+     pnm-five:
      :
      Easy:
      3:
@@ -1665,11 +1700,16 @@ mod tests {
 00000
 ;
 "#;
-        let document = parse(source).expect("parse popn-five chart");
+        let document = parse(source).expect("parse pnm-five chart");
+        assert_eq!(document.song.charts[0].step_type, "pnm-five");
         assert_eq!(document.song.charts[0].lane_count(), 5);
         let written = write(&document);
-        assert!(written.contains("popn-five"));
+        assert!(written.contains("pnm-five"));
         assert!(written.contains("00000"));
+
+        let aliased = parse(&source.replace("pnm-five", "popn-five")).expect("parse popn-five alias");
+        assert_eq!(aliased.song.charts[0].step_type, "pnm-five");
+        assert!(write(&aliased).contains("pnm-five"));
     }
 
     #[test]

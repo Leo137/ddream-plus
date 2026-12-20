@@ -2102,7 +2102,7 @@ pub fn noteskin_game_and_buttons(step_type: &str) -> Option<(&'static str, Vec<&
                 "Key1", "Key2", "Key3", "Key4", "Key5", "Key6", "Key7",
             ],
         ),
-        "popn-five" => (
+        "pnm-five" | "popn-five" => (
             "popn",
             vec![
                 "Left Yellow",
@@ -2112,7 +2112,7 @@ pub fn noteskin_game_and_buttons(step_type: &str) -> Option<(&'static str, Vec<&
                 "Right Yellow",
             ],
         ),
-        "popn-nine" | "popn-single" => (
+        "pnm-nine" | "popn-nine" | "pnm-single" | "popn-single" => (
             "popn",
             vec![
                 "Left White",
@@ -2250,13 +2250,13 @@ mod tests {
         assert_eq!(noteskin_game_and_buttons("pump-single").unwrap().1.len(), 5);
         assert_eq!(noteskin_game_and_buttons("kb7-single").unwrap().1.len(), 7);
         assert_eq!(noteskin_game_and_buttons("beat-single7").unwrap().0, "beat");
-        assert_eq!(noteskin_game_and_buttons("popn-nine").unwrap().1.len(), 9);
+        assert_eq!(noteskin_game_and_buttons("pnm-nine").unwrap().1.len(), 9);
         assert_eq!(
-            noteskin_game_and_buttons("popn-nine").unwrap().1[0],
+            noteskin_game_and_buttons("pnm-nine").unwrap().1[0],
             "Left White"
         );
         assert_eq!(
-            noteskin_game_and_buttons("popn-five").unwrap().1,
+            noteskin_game_and_buttons("pnm-five").unwrap().1,
             vec![
                 "Left Yellow",
                 "Left Blue",
@@ -2768,9 +2768,9 @@ mod tests {
         assert!(skin.hold_layout_metrics(3).flip_hold_body_when_reverse);
 
         skin.set_selections(BTreeMap::from([("popn".to_owned(), "default".to_owned())]));
-        assert!(skin.prepare("popn-nine"));
+        assert!(skin.prepare("pnm-nine"));
         assert_eq!(skin.buttons.len(), 9);
-        assert!(skin.prepare("popn-five"));
+        assert!(skin.prepare("pnm-five"));
         assert_eq!(skin.buttons.len(), 5);
 
         skin.set_selections(BTreeMap::from([("kb7".to_owned(), "retrobar".to_owned())]));

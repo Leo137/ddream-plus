@@ -1134,7 +1134,8 @@ pub fn apply_requantize_records(charts: &[Chart], payload: &str) -> Vec<Vec<Requ
         let difficulty = chart.difficulty.as_sm();
         let Some(record_index) = records.iter().enumerate().position(|(slot, record)| {
             !used[slot]
-                && record.step_type.eq_ignore_ascii_case(&chart.step_type)
+                && crate::model::canonical_step_type(&record.step_type)
+                    .eq_ignore_ascii_case(&crate::model::canonical_step_type(&chart.step_type))
                 && record.difficulty.eq_ignore_ascii_case(difficulty)
         }) else {
             continue;

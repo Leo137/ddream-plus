@@ -499,16 +499,18 @@ pub fn select_charts(charts: &[Chart], filter: DifficultyFilter) -> Vec<usize> {
 }
 
 fn step_type_rank(charts: &[Chart], index: usize) -> usize {
-    let name = charts[index].step_type.trim();
+    let name = crate::model::canonical_step_type(&charts[index].step_type);
     if let Some(position) = crate::model::STANDARD_GAME_MODES
         .iter()
-        .position(|mode| mode.eq_ignore_ascii_case(name))
+        .position(|mode| mode.eq_ignore_ascii_case(&name))
     {
         return position;
     }
     let first = charts
         .iter()
-        .position(|chart| chart.step_type.eq_ignore_ascii_case(name))
+        .position(|chart| {
+            crate::model::canonical_step_type(&chart.step_type).eq_ignore_ascii_case(&name)
+        })
         .unwrap_or(index);
     crate::model::STANDARD_GAME_MODES.len() + first
 }

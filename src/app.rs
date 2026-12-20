@@ -31582,13 +31582,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
             .collect();
         if let Some(document) = &self.document {
             for chart in &document.song.charts {
-                let step_type = chart.step_type.trim();
+                let step_type = crate::model::canonical_step_type(&chart.step_type);
                 if !step_type.is_empty()
                     && !modes
                         .iter()
-                        .any(|mode| mode.eq_ignore_ascii_case(step_type))
+                        .any(|mode| mode.eq_ignore_ascii_case(&step_type))
                 {
-                    modes.push(step_type.to_owned());
+                    modes.push(step_type);
                 }
             }
         }
@@ -31602,14 +31602,19 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
         let current = modes
             .iter()
-            .position(|mode| mode.eq_ignore_ascii_case(&self.level_manager_step_type))
+            .position(|mode| {
+                crate::model::canonical_step_type(mode).eq_ignore_ascii_case(
+                    &crate::model::canonical_step_type(&self.level_manager_step_type),
+                )
+            })
             .unwrap_or(0);
         let next = (current as isize + direction).rem_euclid(modes.len() as isize) as usize;
         self.level_manager_step_type = modes[next].clone();
     }
 
     fn matches_level_manager_step_type(step_type: &str, selected: &str) -> bool {
-        step_type.eq_ignore_ascii_case(selected)
+        crate::model::canonical_step_type(step_type)
+            .eq_ignore_ascii_case(&crate::model::canonical_step_type(selected))
     }
 
     /// Meter 0 means the level has not been given a difficulty yet.

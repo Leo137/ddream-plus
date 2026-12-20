@@ -85,7 +85,8 @@ pub struct ChartComment {
 
 impl ChartComment {
     pub fn matches_chart(&self, step_type: &str, difficulty: &str) -> bool {
-        self.step_type.eq_ignore_ascii_case(step_type)
+        crate::model::canonical_step_type(&self.step_type)
+            .eq_ignore_ascii_case(&crate::model::canonical_step_type(step_type))
             && self.difficulty.eq_ignore_ascii_case(difficulty)
     }
 }
@@ -455,6 +456,9 @@ mod tests {
 
         assert!(sample().matches_chart("Dance-Single", "hard"));
         assert!(!sample().matches_chart("dance-single", "Easy"));
+        let mut popn = sample();
+        popn.step_type = "popn-nine".to_owned();
+        assert!(popn.matches_chart("pnm-nine", "hard"));
         assert_eq!(round_millis(f64::NAN), 0.0);
         assert_eq!(round_millis(1.2346), 1.235);
     }

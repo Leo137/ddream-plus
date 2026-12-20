@@ -59,7 +59,7 @@ impl LuaRuntime {
     }
 
     pub fn set_steps_type(&self, steps_type: &str, columns: usize) {
-        *self.steps_type.borrow_mut() = (steps_type.to_owned(), columns);
+        *self.steps_type.borrow_mut() = (crate::model::canonical_step_type(steps_type), columns);
     }
 
     pub fn load_element(
@@ -1312,7 +1312,7 @@ mod tests {
         let data = manager.load("popn", "default").expect("popn/default");
         assert!(skin_uses_full_emulation(&data));
         let runtime = LuaRuntime::new(manager);
-        runtime.set_steps_type("popn-nine", 9);
+        runtime.set_steps_type("pnm-nine", 9);
         let white = runtime
             .load_element(data.clone(), "Left White", "Tap Note", "4th")
             .expect("left white tap");
