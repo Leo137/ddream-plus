@@ -25,7 +25,7 @@ pub const JUDGEMENT_LABELS: [&str; 6] = [
     "Bad",
     "Miss",
 ];
-pub const DEFAULT_JUDGEMENT_COMMAND: &str = r#"shadowlength,0;diffusealpha,1;zoom,1.3;linear,0.05;zoom,1;sleep,0.8;smooth,0.1;zoomy,0.5;zoomx,2;diffusealpha,0;glowblink;effectperiod,0.05;effectcolor1,color("1,1,1,0");effectcolor2,color("1,1,1,0.25")"#;
+pub const DEFAULT_JUDGEMENT_COMMAND: &str = r#"shadowlength,0;diffusealpha,1;zoom,1.1;linear,0.05;zoom,1;sleep,0.8;smooth,0.1;zoomy,0.5;zoomx,2;diffusealpha,0;glowblink;effectperiod,0.05;effectcolor1,color("1,1,1,0");effectcolor2,color("1,1,1,0.25")"#;
 const STATIC_HOLD: Duration = Duration::from_millis(420);
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
@@ -947,7 +947,7 @@ mod tests {
     fn marvelous_command_zooms_then_fades() {
         let start = pose_at(DEFAULT_JUDGEMENT_COMMAND, 0.0, 0.0);
         assert!(start.visible);
-        assert!((start.zoom_x - 1.3).abs() < 1e-4);
+        assert!((start.zoom_x - 1.1).abs() < 1e-4);
         let settled = pose_at(DEFAULT_JUDGEMENT_COMMAND, 0.05, 0.05);
         assert!((settled.zoom_x - 1.0).abs() < 1e-3);
         let fading = pose_at(DEFAULT_JUDGEMENT_COMMAND, 0.90, 0.90);

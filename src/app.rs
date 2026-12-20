@@ -58405,7 +58405,7 @@ mod tests {
         assert_eq!(defaults.opacity, 100);
         assert_eq!(defaults.offset_x, 0.0);
         assert_eq!(defaults.offset_y, 0.0);
-        assert!(defaults.command.contains("zoom,1.3"));
+        assert!(defaults.command.contains("zoom,1.1"));
         let missing = EditorApp::parse_preferences("{}").unwrap();
         assert_eq!(missing.judgement_graphics.pack, "Default");
         let stored = EditorApp::parse_preferences(
