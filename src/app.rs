@@ -45,7 +45,7 @@ use crate::etterna_noteskin::{
 use crate::goto::{go_to_sample, parse_go_to};
 use crate::input::{self, Action, KeyChord};
 use crate::judgement::{
-    judgement_pack_names, resolve_pack_name, JudgementGraphicsOptions, JUDGEMENT_LABELS,
+    judgement_pack_names, resolve_pack_name_from, JudgementGraphicsOptions, JUDGEMENT_LABELS,
 };
 use crate::model::{
     apply_lane_map, chart_row_allows_placement, identity_permutation_digits, permutation_lane_map,
@@ -7036,6 +7036,9 @@ pub struct EditorApp {
     assist_sounds: AssistSounds,
     show_options: bool,
     options_pane: OptionsPane,
+    /// Pack names for Options → Judgement Graphics. Filled when that pane is
+    /// shown so the Judgements folder is not scanned on every frame.
+    judgement_pack_list: Option<Vec<String>>,
     show_appearance: bool,
     appearance_section: AppearanceSection,
     show_hotkeys: bool,
@@ -7749,6 +7752,7 @@ impl EditorApp {
             assist_sounds,
             show_options: false,
             options_pane: OptionsPane::Editor,
+            judgement_pack_list: None,
             show_appearance: false,
             appearance_section: AppearanceSection::Program,
             show_hotkeys: false,
@@ -38757,6 +38761,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if close {
             self.persist_editor_options_if_changed();
         }
+        if !self.show_options {
+            self.judgement_pack_list = None;
+        }
     }
 
     fn show_dialog_group<R>(
@@ -39306,6 +39313,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         };
         ui.set_width(ui.available_width());
         Self::begin_options_label_column(ui);
+        if pane != OptionsPane::JudgementGraphics {
+            self.judgement_pack_list = None;
+        }
         match pane {
                 OptionsPane::Editor => {
                     Self::options_section_heading(ui, "Workspace", true);
@@ -40145,8 +40155,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
             "Choose a judgement pack from the Judgements folder beside the program.",
         );
         ui.add_space(4.0);
-        let names = judgement_pack_names();
-        let current = resolve_pack_name(&self.editor_options.judgement_graphics.pack);
+        if self.judgement_pack_list.is_none() {
+            self.judgement_pack_list = Some(judgement_pack_names());
+        }
+        let names = self.judgement_pack_list.clone().unwrap_or_default();
+        let current =
+            resolve_pack_name_from(&names, &self.editor_options.judgement_graphics.pack);
         if current != self.editor_options.judgement_graphics.pack {
             self.editor_options.judgement_graphics.pack = current.clone();
         }

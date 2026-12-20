@@ -275,7 +275,11 @@ pub fn judgement_pack_names() -> Vec<String> {
 }
 
 pub fn resolve_pack_name(requested: &str) -> String {
-    let names = judgement_pack_names();
+    resolve_pack_name_from(&judgement_pack_names(), requested)
+}
+
+/// Pick `requested` from an already scanned pack list, or the default pack.
+pub fn resolve_pack_name_from(names: &[String], requested: &str) -> String {
     names
         .iter()
         .find(|name| name.eq_ignore_ascii_case(requested))
@@ -876,6 +880,14 @@ mod tests {
         assert!(names
             .iter()
             .any(|name| name.to_ascii_lowercase().contains("765pro")));
+    }
+
+    #[test]
+    fn resolve_pack_name_from_uses_the_given_list() {
+        let names = vec!["Default".to_owned(), "boom".to_owned()];
+        assert_eq!(resolve_pack_name_from(&names, "BOOM"), "boom");
+        assert_eq!(resolve_pack_name_from(&names, "missing"), "Default");
+        assert_eq!(resolve_pack_name_from(&[], "boom"), DEFAULT_PACK);
     }
 
     #[test]
