@@ -1360,9 +1360,15 @@ mod tests {
         let hold = runtime
             .load_element(data.clone(), "Left Yellow", "Hold Body Active", "4th")
             .expect("yellow hold");
+        let red_hold = runtime
+            .load_element(data.clone(), "Red", "Hold Body Active", "4th")
+            .expect("red hold");
         let roll = runtime
             .load_element(data.clone(), "Left Yellow", "Roll Body Active", "4th")
             .expect("yellow roll");
+        let red_roll = runtime
+            .load_element(data.clone(), "Red", "Roll Body Active", "4th")
+            .expect("red roll");
         let cap = runtime
             .load_element(data.clone(), "Left Yellow", "Hold Bottomcap Active", "4th")
             .expect("yellow hold cap");
@@ -1391,11 +1397,21 @@ mod tests {
         assert!(hold.sprites[0]
             .texture
             .file_name()
-            .is_some_and(|name| name.to_string_lossy().contains("_holdbody")));
+            .is_some_and(|name| name.to_string_lossy().contains("_holdbody yellow")));
+        assert!(red_hold.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_holdbody red")));
+        assert_ne!(hold.sprites[0].texture, red_hold.sprites[0].texture);
         assert!(roll.sprites[0]
             .texture
             .file_name()
-            .is_some_and(|name| name.to_string_lossy().contains("_rollbody")));
+            .is_some_and(|name| name.to_string_lossy().contains("_rollbody yellow")));
+        assert!(red_roll.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_rollbody red")));
+        assert_ne!(roll.sprites[0].texture, red_roll.sprites[0].texture);
         assert!(lift.sprites[0]
             .texture
             .file_name()
@@ -1424,7 +1440,7 @@ mod tests {
         assert!(cap.sprites[0]
             .texture
             .file_name()
-            .is_some_and(|name| name.to_string_lossy().contains("_holdcap")));
+            .is_some_and(|name| name.to_string_lossy().contains("_holdcap yellow")));
         let (cap_w, cap_h) =
             image::image_dimensions(&cap.sprites[0].texture).expect("hold cap texture size");
         assert!(

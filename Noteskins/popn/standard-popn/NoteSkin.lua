@@ -14,6 +14,20 @@ colors = {
 	["Right White"] = "#f4f4f4",
 }
 
+-- Hold drawing in Etterna ignores sprite diffuse, so bodies and caps use
+-- textures that already carry the column color.
+hold_art = {
+	["Left White"] = "white",
+	["Left Yellow"] = "yellow",
+	["Left Green"] = "green",
+	["Left Blue"] = "blue",
+	["Red"] = "red",
+	["Right Blue"] = "blue",
+	["Right Green"] = "green",
+	["Right Yellow"] = "yellow",
+	["Right White"] = "white",
+}
+
 local ret = ... or {}
 
 local OldRedir = ret.Redir

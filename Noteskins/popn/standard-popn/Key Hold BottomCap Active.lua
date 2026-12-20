@@ -1,10 +1,6 @@
-local button = Var "Button"
-local tint = colors[button] or "#ffffff"
+local shade = hold_art[Var "Button"] or "white"
 
 local t = Def.Sprite {
-	Texture = NOTESKIN:GetPath("", "_holdcap"),
-	InitCommand = function(self)
-		self:diffuse(color(tint))
-	end,
+	Texture = NOTESKIN:GetPath("", "_holdcap " .. shade),
 }
 return t
