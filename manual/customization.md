@@ -46,7 +46,7 @@ Waveform Layer also sets how the wave is drawn. **Shape** is Rectified, which mi
 
 ## Noteskins
 
-**Options → Noteskins** picks the note graphics for each mode: Dance, Pump, KB7, Beat, and Pop'n. The list is the noteskins in a `Noteskins` folder beside the program. Put a noteskin there and it shows up in the list. If that folder is missing, the program uses the noteskins it shipped with. Dance ships with Delta, `cirx`, `periwinkle-inf-flash`, `standard-note`, and Etterna `default`; Pump, KB7, and Pop'n ship with Etterna's skins.
+**Options → Noteskins** picks the note graphics for each mode: Dance, Pump, KB7, Beat, and Pop'n. The list is the noteskins in a `Noteskins` folder beside the program. Put a noteskin there and it shows up in the list. If that folder is missing, the program uses the noteskins it shipped with. Dance ships with Delta, `cirx`, `periwinkle-inf-flash`, `standard-note`, and Etterna `default`. Pump and KB7 ship with Etterna's skins. Pop'n ships with `standard-popn` and Etterna `default`.
 
 **Receptor opacity** and **Receptor tap explosions** are how solid the receptors and the tap flashes are. **Disable lift animations** keeps a lift on its first frame. **Render fake notes style** is a circled F, or a faded note. **Opacity level** is how faded, and it only applies to the faded style.
 

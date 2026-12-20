@@ -293,6 +293,11 @@ mod tests {
                         .join("default")
                         .join("NoteSkin.lua")
                         .is_file()
+                    && root
+                        .join("popn")
+                        .join("standard-popn")
+                        .join("NoteSkin.lua")
+                        .is_file()
             }),
             "missing bundled Noteskins in {roots:?}"
         );

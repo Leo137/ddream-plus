@@ -40,10 +40,11 @@ from Etterna under the MIT License. See `Noteskins/LICENSE`.
 [Creative Commons Attribution 3.0](http://creativecommons.org/licenses/by/3.0/).
 The original readme is kept in that folder.
 
-`Noteskins/dance/cirx`, `Noteskins/dance/periwinkle-inf-flash`, and
-`Noteskins/dance/standard-note` ship with this program. Those skins were
-edited for DDReam Plus and are distributed under GPL-3.0-or-later with the
-editor. `periwinkle-inf-flash` keeps its original readme credit to nonyu.
+`Noteskins/dance/cirx`, `Noteskins/dance/periwinkle-inf-flash`,
+`Noteskins/dance/standard-note`, and `Noteskins/popn/standard-popn` ship with
+this program. Those skins were edited for DDReam Plus and are distributed
+under GPL-3.0-or-later with the editor. `periwinkle-inf-flash` keeps its
+original readme credit to nonyu.
 
 Users may drop additional noteskins into a `Noteskins` folder beside the
 program. Those extra packs are not part of this distribution unless their

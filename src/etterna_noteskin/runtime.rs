@@ -1340,6 +1340,149 @@ mod tests {
     }
 
     #[test]
+    fn loads_standard_popn_pills_and_round_receptors() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Noteskins");
+        let manager = NoteSkinManager::new(root);
+        let data = manager
+            .load("popn", "standard-popn")
+            .expect("popn/standard-popn");
+        let runtime = LuaRuntime::new(manager);
+        runtime.set_steps_type("pnm-nine", 9);
+        let white = runtime
+            .load_element(data.clone(), "Left White", "Tap Note", "4th")
+            .expect("left white tap");
+        let red = runtime
+            .load_element(data.clone(), "Red", "Tap Note", "4th")
+            .expect("red tap");
+        let receptor = runtime
+            .load_element(data.clone(), "Right Blue", "Receptor", "4th")
+            .expect("right blue receptor");
+        let hold = runtime
+            .load_element(data.clone(), "Left Yellow", "Hold Body Active", "4th")
+            .expect("yellow hold");
+        let roll = runtime
+            .load_element(data.clone(), "Left Yellow", "Roll Body Active", "4th")
+            .expect("yellow roll");
+        let cap = runtime
+            .load_element(data.clone(), "Left Yellow", "Hold Bottomcap Active", "4th")
+            .expect("yellow hold cap");
+        let topcap = runtime
+            .load_element(data.clone(), "Left Yellow", "Hold Topcap Active", "4th")
+            .expect("yellow hold topcap");
+        let lift = runtime
+            .load_element(data.clone(), "Left Yellow", "Tap Lift", "4th")
+            .expect("yellow lift");
+        let mine = runtime
+            .load_element(data, "Right Blue", "Tap Mine", "4th")
+            .expect("blue mine");
+        assert!(
+            white.sprites.len() >= 2,
+            "tap note should include the shine"
+        );
+        assert!(red.sprites.len() >= 2, "tap note should include the shine");
+        assert!(
+            receptor.sprites.len() >= 2,
+            "receptor should include the rim"
+        );
+        assert!(!hold.sprites.is_empty());
+        assert!(!roll.sprites.is_empty());
+        assert!(lift.sprites.len() >= 2, "lift should include the cross");
+        assert!(!mine.sprites.is_empty(), "mine should load a sprite");
+        assert!(hold.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_holdbody")));
+        assert!(roll.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_rollbody")));
+        assert!(lift.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_lift")));
+        assert!(mine.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_mine")));
+        let (mine_w, mine_h) =
+            image::image_dimensions(&mine.sprites[0].texture).expect("mine texture size");
+        assert_eq!(
+            (mine_w, mine_h),
+            (128, 128),
+            "mine must stay 128x128 so the doubleres art stays sharp"
+        );
+        assert_eq!(
+            hold.sprites[0].res_size,
+            Some([32.0, 32.0]),
+            "hold bodies must be 32px so they fit Etterna pop'n columns"
+        );
+        assert_eq!(
+            roll.sprites[0].res_size,
+            Some([32.0, 32.0]),
+            "roll bodies must be 32px so they fit Etterna pop'n columns"
+        );
+        assert!(cap.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_holdcap")));
+        let (cap_w, cap_h) =
+            image::image_dimensions(&cap.sprites[0].texture).expect("hold cap texture size");
+        assert!(
+            cap_h < cap_w,
+            "hold cap {cap_w}x{cap_h} must be shorter than it is wide"
+        );
+        assert!(
+            topcap.sprites.is_empty(),
+            "hold topcap should stay blank so the body does not cover the head"
+        );
+        let white_init = white.sprites[0]
+            .commands
+            .get("init")
+            .expect("white tap InitCommand");
+        let red_init = red.sprites[0]
+            .commands
+            .get("init")
+            .expect("red tap InitCommand");
+        assert!(white_init.contains("diffuse"), "{white_init}");
+        assert!(red_init.contains("diffuse"), "{red_init}");
+        assert_ne!(white_init, red_init);
+        assert!(white.sprites[0]
+            .texture
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_note")));
+        let white_note_init = white.sprites[0]
+            .commands
+            .get("init")
+            .expect("white tap InitCommand");
+        assert!(
+            white_note_init.contains("basezoom"),
+            "tap notes must basezoom to fit Etterna's 32px pop'n columns: {white_note_init}"
+        );
+        assert!(receptor.sprites.iter().any(|sprite| {
+            sprite
+                .texture
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().contains("_rim"))
+        }));
+        for sprite in &receptor.sprites {
+            let name = sprite
+                .texture
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if name.contains("_receptor") || name.contains("_rim") || name.contains("_flash") {
+                let (width, height) = image::image_dimensions(&sprite.texture)
+                    .unwrap_or_else(|_| panic!("receptor texture size {name}"));
+                assert_eq!(
+                    (width, height),
+                    (128, 128),
+                    "{name} must stay 128x128 so doubleres receptors keep a 64px logical size"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn loads_default_dance_and_pump_editor_elements() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Noteskins");
         for (game, skin, button) in [
@@ -1347,6 +1490,8 @@ mod tests {
             ("pump", "default", "Center"),
             ("popn", "default", "Left White"),
             ("popn", "default", "Red"),
+            ("popn", "standard-popn", "Left White"),
+            ("popn", "standard-popn", "Red"),
         ] {
             let manager = NoteSkinManager::new(root.clone());
             let data = manager.load(game, skin).expect("default skin");
@@ -1729,6 +1874,7 @@ mod tests {
             ("pump", "delta", "UpLeft"),
             ("kb7", "retrobar", "Key1"),
             ("popn", "default", "Right Yellow"),
+            ("popn", "standard-popn", "Right Yellow"),
         ] {
             let manager = NoteSkinManager::new(root.clone());
             let data = manager.load(game, skin).expect("bundled skin");

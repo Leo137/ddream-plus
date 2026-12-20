@@ -1,4 +1,4 @@
-`F5` and `F6` switch to the previous or next chart in the song. The Level Manager lists every difficulty, with its step count, and can edit the meters. Dance, pump, `kb7-single`, `pnm-five`, and `pnm-nine` are in the mode list. Pop'n charts use the colored bars from the bundled Etterna `popn/default` noteskin.
+`F5` and `F6` switch to the previous or next chart in the song. The Level Manager lists every difficulty, with its step count, and can edit the meters. Dance, pump, `kb7-single`, `pnm-five`, and `pnm-nine` are in the mode list. Pop'n charts use the glossy pills and round receptors from `standard-popn`.
 
 ## Layers
 

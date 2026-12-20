@@ -4617,6 +4617,7 @@ impl EditorOptions {
                 || (*game == "dance"
                     && (name.eq_ignore_ascii_case("default")
                         || name.eq_ignore_ascii_case("standard-solo")))
+                || (*game == "popn" && name.eq_ignore_ascii_case("default"))
             {
                 *name = fallback;
             }
@@ -7236,7 +7237,7 @@ Copyright (C) 2026 Leo137.
 
 Etterna noteskins that ship with this program are MIT. The Delta noteskin is \
 CC BY 3.0 by shakesoda. Dance also ships cirx, periwinkle-inf-flash, and \
-standard-note. MinaCalc 527, used for four-panel MSD, is MIT and comes from \
+standard-note. Pop'n also ships standard-popn. MinaCalc 527, used for four-panel MSD, is MIT and comes from \
 Etterna 0.75.1. HUD graphics and assist ticks ship with this program. MP3 \
 decoding uses libmad 0.15.1b (GPL-2.0-or-later) through the simplemad \
 bindings. MP3 export uses LAME, which is LGPL.
@@ -60384,7 +60385,16 @@ mod tests {
         assert_eq!(legacy_dance.noteskins.get("pump").unwrap(), "delta");
         assert_eq!(
             filled.noteskins.get("popn").map(String::as_str),
-            Some("default")
+            Some("standard-popn")
+        );
+        let legacy_popn = serde_json::from_str::<EditorOptions>(
+            r#"{"noteskins":{"popn":"default"}}"#,
+        )
+        .unwrap()
+        .sanitized();
+        assert_eq!(
+            legacy_popn.noteskins.get("popn").unwrap(),
+            "standard-popn"
         );
         let with_skins = serde_json::from_str::<EditorOptions>(
             r#"{"noteskins":{"dance":"DivideByZero","pump":"delta","kb7":"orbital"}}"#,
@@ -64164,6 +64174,7 @@ mod tests {
         assert!(readme.contains("LAME"));
         assert!(readme.contains("cirx"));
         assert!(readme.contains("standard-note"));
+        assert!(readme.contains("standard-popn"));
         assert!(readme.contains("HUD graphics"));
         let license = include_str!("../LICENSE");
         assert!(license.contains("GNU GENERAL PUBLIC LICENSE"));

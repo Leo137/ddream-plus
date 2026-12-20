@@ -77,9 +77,9 @@ this crate:
 - `sounds/` — `beattick.wav`, `notetick.wav`
 
 The bundled dance skins are Etterna `default`, Delta, `cirx`,
-`periwinkle-inf-flash`, and `standard-note`. Other community noteskins are
-not included. Drop those packs into `Noteskins/dance/` if their authors allow
-redistribution.
+`periwinkle-inf-flash`, and `standard-note`. Pop'n ships Etterna `default`
+and `standard-popn`. Other community noteskins are not included. Drop those
+packs into `Noteskins/dance/` if their authors allow redistribution.
 
 `Noteskins` (or `NoteSkins`), `Judgements`, `graphics`, and `sounds` are runtime directories.
 The editor loads `graphics` and `sounds` from beside the executable, then from
@@ -98,9 +98,9 @@ The editor scans, in order:
 $env:ETTERNA_NOTESKINS_DIR = "C:\path\to\Noteskins"
 ```
 
-The default dance skin is `dance/standard-note`. Pump, kb7, and pop'n charts
-automatically use their game folder's `default` skin when the selected skin
-belongs to another game.
+The default dance skin is `dance/standard-note`. The default pop'n skin is
+`popn/standard-popn`. Pump and kb7 charts automatically use their game
+folder's `default` skin when the selected skin belongs to another game.
 
 ## Ubuntu / WSL development
 

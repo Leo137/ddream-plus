@@ -38,11 +38,13 @@ pub fn preferred_noteskin(selections: &BTreeMap<String, String>, game: &str) -> 
         .unwrap_or_else(|| default_noteskin_for_game(game))
 }
 
-/// Built-in noteskin for a game mode. Dance uses standard-note. The other
-/// modes keep Etterna's `default` skin.
+/// Built-in noteskin for a game mode. Dance uses standard-note. Pop'n uses
+/// standard-popn. The other modes keep Etterna's `default` skin.
 pub fn default_noteskin_for_game(game: &str) -> String {
     if game.eq_ignore_ascii_case("dance") {
         "standard-note".to_owned()
+    } else if game.eq_ignore_ascii_case("popn") {
+        "standard-popn".to_owned()
     } else {
         "default".to_owned()
     }
@@ -2255,6 +2257,7 @@ mod tests {
             noteskin_game_and_buttons("pnm-nine").unwrap().1[0],
             "Left White"
         );
+        assert_eq!(noteskin_game_and_buttons("popn-nine").unwrap().1.len(), 9);
         assert_eq!(
             noteskin_game_and_buttons("pnm-five").unwrap().1,
             vec![
@@ -2276,6 +2279,7 @@ mod tests {
         assert_eq!(preferred_noteskin(&selections, "beat"), "default");
         assert_eq!(preferred_noteskin(&BTreeMap::new(), "dance"), "standard-note");
         assert_eq!(preferred_noteskin(&BTreeMap::new(), "pump"), "default");
+        assert_eq!(preferred_noteskin(&BTreeMap::new(), "popn"), "standard-popn");
     }
 
     #[test]
@@ -2768,6 +2772,15 @@ mod tests {
         assert!(skin.hold_layout_metrics(3).flip_hold_body_when_reverse);
 
         skin.set_selections(BTreeMap::from([("popn".to_owned(), "default".to_owned())]));
+        assert!(skin.prepare("pnm-nine"));
+        assert_eq!(skin.buttons.len(), 9);
+        assert!(skin.prepare("pnm-five"));
+        assert_eq!(skin.buttons.len(), 5);
+
+        skin.set_selections(BTreeMap::from([(
+            "popn".to_owned(),
+            "standard-popn".to_owned(),
+        )]));
         assert!(skin.prepare("pnm-nine"));
         assert_eq!(skin.buttons.len(), 9);
         assert!(skin.prepare("pnm-five"));
