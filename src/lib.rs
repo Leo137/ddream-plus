@@ -32,6 +32,7 @@ pub mod fonts;
 pub mod goto;
 pub mod generate_chordstream;
 pub mod generate_mines;
+pub mod generate_pattern;
 pub mod hold_retract_extend;
 pub mod input;
 pub mod judgement;

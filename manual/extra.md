@@ -31,6 +31,14 @@ Chord size comes from those reference notes:
 
 The generator then places those chords and fills the stream around them. **Chordstream type** changes how much the columns repeat. The other sliders are optional.
 
+## Pattern generator
+
+**Edit → Generate Pattern for selected region** writes a random tap pattern into the region. The region length is the pattern length. Existing notes, holds, mines, and other objects in the region are replaced.
+
+**Pattern** chooses the repeating chord sizes, such as stream, jumpstream, or a custom digit string. Each digit is how many notes to place on that step. **Note interval** is the snap between those steps. 6ths use every other 12th. **Other** takes a custom snap and places notes on the closest 192nds approximation.
+
+**Shortest allowed jack**, **max jack length**, **jack affinity**, **max trill length**, and **trill affinity** match the original generator controls. The seed keeps the preview and OK on the same pattern. **Re-roll** picks a new seed.
+
 ## Background effects
 
 **Options** has a **Background effect** list under Extras. Pick one effect, or **None** to hide them all. **Effect opacity** sets how strongly it is drawn, and 0 hides it as well. The effect stays on even when the song background layer is hidden.

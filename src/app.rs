@@ -6254,6 +6254,29 @@ struct GenerateChordstreamDialog {
     preview_zoom_out_steps: i32,
 }
 
+struct GeneratePatternDialog {
+    options: crate::generate_pattern::GeneratePatternOptions,
+    seed: u64,
+    seed_text: String,
+    lane_count: usize,
+    preview_begin: i64,
+    preview_source_end: i64,
+    source_notes: BTreeMap<i64, Vec<Note>>,
+    preview_notes: BTreeMap<i64, Vec<Note>>,
+    preview_view_end: i64,
+    preview_key: Option<PatternPreviewKey>,
+    preview_pending_key: Option<PatternPreviewKey>,
+    preview_changed_at: Option<Instant>,
+    preview_generated_at: Option<Instant>,
+    preview_zoom_out_steps: i32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct PatternPreviewKey {
+    options: crate::generate_pattern::GeneratePatternOptions,
+    seed: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ChordstreamPreviewKey {
     snap: u16,
@@ -6647,6 +6670,7 @@ impl HotkeyGroup {
                 Action::RetractExtendHolds,
                 Action::GenerateMinesForRegion,
                 Action::GenerateChordstreamForRegion,
+                Action::GeneratePatternForRegion,
                 Action::CreatePatternFromSelectedNotes,
                 Action::PlaceNote1,
                 Action::PlaceNote2,
@@ -6905,6 +6929,7 @@ pub struct EditorApp {
     retract_extend_holds_dialog: Option<RetractExtendHoldsDialog>,
     generate_mines_dialog: Option<GenerateMinesDialog>,
     generate_chordstream_dialog: Option<GenerateChordstreamDialog>,
+    generate_pattern_dialog: Option<GeneratePatternDialog>,
     go_to_dialog: Option<GoToDialog>,
     comment_dialog: Option<CommentDialog>,
     wipe_comments_dialog: bool,
@@ -7201,6 +7226,15 @@ const ABOUT_SOURCES: &[(&str, &[&str])] = &[
         "Zeta BGChanges Generator",
         &["https://www.starke.gg/etterna/tools/bgchanges-generator"],
     ),
+    (
+        "qqwref",
+        &[
+            "https://www.mzrg.com/js/stepmania/random%204key.html",
+            "https://www.mzrg.com/js/stepmania/random%206key.html",
+            "https://www.mzrg.com/js/stepmania/random%208key.html",
+        ],
+    ),
+    ("kangalioo", &["https://kangalio.net/stepmania-snaps/"]),
     ("egui", &["https://github.com/emilk/egui"]),
     ("symphonia", &["https://github.com/pdeljanov/Symphonia"]),
     ("libmad", &[]),
@@ -7648,6 +7682,7 @@ impl EditorApp {
             retract_extend_holds_dialog: None,
             generate_mines_dialog: None,
             generate_chordstream_dialog: None,
+            generate_pattern_dialog: None,
             go_to_dialog: None,
             comment_dialog: None,
             wipe_comments_dialog: false,
@@ -14277,6 +14312,24 @@ enabled, egui::Button::new(label.clone()))
                 ui,
                 &program,
                 chart_mode
+                    && self
+                        .region_samples()
+                        .is_some_and(|(start, end)| end > start)
+                    && self.sync_track.is_some(),
+                egui::Button::new(self.labeled_hotkey(
+                    "Generate Pattern for selected region…",
+                    Action::GeneratePatternForRegion,
+                )),
+            )
+            .clicked()
+            {
+                ui.close_menu();
+                self.open_generate_pattern_dialog();
+            }
+            if Self::menu_enabled(
+                ui,
+                &program,
+                chart_mode
                     && (!self.selected_notes.is_empty() || !self.selected_timing.is_empty()),
                 egui::Button::new(self.labeled_hotkey(
                     "Create pattern from selected notes",
@@ -20354,6 +20407,34 @@ self.document.is_some(), egui::Button::new("Properties…"))
     }
 
     fn chordstream_preview_metrics(dialog: &GenerateChordstreamDialog) -> (f64, usize) {
+        let begin = dialog.preview_begin;
+        let end = dialog.preview_view_end.max(begin);
+        let measures = Self::modal_preview_length_measures(begin, end);
+        let note_count = {
+            let chart = Chart {
+                notes: dialog.preview_notes.clone(),
+                ..Chart::default()
+            };
+            Self::chart_note_stats(&chart).notes
+        };
+        (measures, note_count)
+    }
+
+    fn pattern_preview_paint_span(dialog: &GeneratePatternDialog) -> (i64, i64) {
+        let notes = if dialog.preview_notes.is_empty() {
+            &dialog.source_notes
+        } else {
+            &dialog.preview_notes
+        };
+        let fallback_begin = dialog.preview_begin;
+        let fallback_end = dialog.preview_view_end.max(fallback_begin);
+        match (notes.keys().min().copied(), notes.keys().max().copied()) {
+            (Some(min_row), Some(max_row)) => (min_row, max_row),
+            _ => (fallback_begin, fallback_end),
+        }
+    }
+
+    fn pattern_preview_metrics(dialog: &GeneratePatternDialog) -> (f64, usize) {
         let begin = dialog.preview_begin;
         let end = dialog.preview_view_end.max(begin);
         let measures = Self::modal_preview_length_measures(begin, end);
@@ -37345,6 +37426,319 @@ self.document.is_some(), egui::Button::new("Properties…"))
             }
         }
 
+        if let Some(mut dialog) = self.generate_pattern_dialog.take() {
+            let body = Self::rgba(program.body_text.color);
+            let secondary = Self::rgba(program.secondary_text.color);
+            let mut open = true;
+            let mut apply = false;
+            let mut cancel = false;
+            let screen = ctx.screen_rect().size();
+            egui::Window::new("Generate Pattern for selected region")
+                .id(egui::Id::new("generate-pattern-dialog-v1"))
+                .order(egui::Order::Foreground)
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(true)
+                .constrain(true)
+                .scroll(false)
+                .default_size([700.0, 540.0])
+                .min_size([420.0, 300.0])
+                .max_size([(screen.x - 24.0).max(420.0), (screen.y - 24.0).max(300.0)])
+                .frame(Self::pane_window_frame(ctx, &program))
+                .show(ctx, |ui| {
+                    self.use_program_button_text(ui);
+                    let modal_section_title = {
+                        let mut t = program.sidebar_heading;
+                        t.size *= PATTERN_LIBRARY_MODAL_SECTION_TITLE_SIZE_MULT;
+                        t
+                    };
+                    let modal_title_line_h = modal_section_title.size * 1.28;
+                    let modal_left_header_h = 2.0 + modal_title_line_h + 6.0;
+                    let modal_preview_stats_h = 18.0;
+                    let modal_preview_title_h =
+                        modal_title_line_h.max(28.0) + 4.0 + modal_preview_stats_h;
+                    let avail = ui.available_size().max(egui::vec2(1.0, 1.0));
+                    let (full_rect, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
+                    let mut inner = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(full_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    inner.set_clip_rect(full_rect);
+                    inner.set_min_size(full_rect.size());
+                    inner.set_max_size(full_rect.size());
+                    let spacing = ui.spacing().item_spacing.y;
+                    let buttons_h = 44.0_f32;
+                    let body_h = (full_rect.height() - buttons_h - spacing).max(1.0);
+                    let body_top = full_rect.top() + spacing;
+                    let gap = MODAL_PREVIEW_COLUMN_GAP;
+                    let (left_w, right_w) =
+                        modal_settings_and_preview_widths(full_rect.width(), gap);
+                    let left_rect = egui::Rect::from_min_size(
+                        Pos2::new(full_rect.left(), body_top),
+                        egui::vec2(left_w, body_h),
+                    );
+                    let right_rect = egui::Rect::from_min_size(
+                        Pos2::new(full_rect.left() + left_w + gap, body_top),
+                        egui::vec2(right_w, body_h),
+                    );
+                    let buttons_rect = egui::Rect::from_min_max(
+                        Pos2::new(full_rect.left(), full_rect.bottom() - buttons_h),
+                        full_rect.max,
+                    );
+                    let ui = &mut inner;
+                    {
+                        let mut left = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(left_rect)
+                                .layout(egui::Layout::top_down(egui::Align::Min)),
+                        );
+                        left.set_clip_rect(left_rect);
+                        left.set_min_size(left_rect.size());
+                        left.set_max_size(left_rect.size());
+                        left.add_space(2.0);
+                        left.label(
+                            egui::RichText::new("Generation settings")
+                                .strong()
+                                .font(program.font_id(ctx, modal_section_title))
+                                .color(Self::rgba(program.sidebar_heading.color)),
+                        );
+                        left.add_space(6.0);
+                        let settings_scroll_h =
+                            (left_rect.height() - modal_left_header_h).max(64.0);
+                        Self::show_pane_scroll(
+                            &mut left,
+                            program.scrollbar_thumb,
+                            program.scrollbar_track,
+                            program.field_background,
+                            egui::ScrollArea::vertical()
+                                .id_salt("pattern-settings-scroll")
+                                .max_height(settings_scroll_h)
+                                .auto_shrink([false, false]),
+                            |ui| {
+                                let content_w = ui.available_width();
+                                ui.set_width(content_w);
+                                ui.set_max_width(content_w);
+                                Self::pattern_style_combo(ui, &program, &mut dialog.options.style);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(Self::pattern_style_hint(
+                                            dialog.options.style,
+                                            dialog.lane_count,
+                                        ))
+                                        .color(secondary)
+                                        .size(12.0),
+                                    )
+                                    .wrap(),
+                                );
+                                if dialog.options.style
+                                    == crate::generate_pattern::PatternStyle::Custom
+                                {
+                                    ui.add_space(6.0);
+                                    ui.label(egui::RichText::new("Custom pattern").color(body));
+                                    ui.add(
+                                        egui::TextEdit::singleline(
+                                            &mut dialog.options.custom_pattern,
+                                        )
+                                        .desired_width(ui.available_width())
+                                        .hint_text("1"),
+                                    );
+                                    Self::chordstream_hint(
+                                        ui,
+                                        secondary,
+                                        "Digits are chord sizes. 0 is a rest. Other characters are ignored.",
+                                    );
+                                }
+                                ui.add_space(10.0);
+                                Self::pattern_snap_combo(
+                                    ui,
+                                    &program,
+                                    "Note interval",
+                                    "pattern-note-interval",
+                                    &mut dialog.options.note_interval,
+                                );
+                                Self::chordstream_hint(
+                                    ui,
+                                    secondary,
+                                    "6ths use every other 12th. Other uses the closest 192nds spacing.",
+                                );
+                                ui.add_space(8.0);
+                                Self::pattern_snap_combo(
+                                    ui,
+                                    &program,
+                                    "Shortest allowed jack",
+                                    "pattern-shortest-jack",
+                                    &mut dialog.options.shortest_jack,
+                                );
+                                ui.add_space(12.0);
+                                ui.label(
+                                    egui::RichText::new("Generation details")
+                                        .color(body)
+                                        .strong(),
+                                );
+                                ui.add_space(6.0);
+                                Self::chordstream_aligned_slider(
+                                    ui,
+                                    body,
+                                    "Max jack length",
+                                    &mut dialog.options.max_jack_length,
+                                    0..=32,
+                                );
+                                Self::chordstream_hint(
+                                    ui,
+                                    secondary,
+                                    "0 = infinite.",
+                                );
+                                ui.add_space(8.0);
+                                Self::chordstream_aligned_slider(
+                                    ui,
+                                    body,
+                                    "Jack affinity",
+                                    &mut dialog.options.jack_affinity,
+                                    -1.0..=1.0,
+                                );
+                                Self::chordstream_hint(
+                                    ui,
+                                    secondary,
+                                    "-1 to 1. Higher values place more jacks.",
+                                );
+                                ui.add_space(8.0);
+                                Self::chordstream_aligned_slider(
+                                    ui,
+                                    body,
+                                    "Max trill length",
+                                    &mut dialog.options.max_trill_length,
+                                    0..=32,
+                                );
+                                Self::chordstream_hint(
+                                    ui,
+                                    secondary,
+                                    "0 = infinite.",
+                                );
+                                ui.add_space(8.0);
+                                Self::chordstream_aligned_slider(
+                                    ui,
+                                    body,
+                                    "Trill affinity",
+                                    &mut dialog.options.trill_affinity,
+                                    -1.0..=1.0,
+                                );
+                                Self::chordstream_hint(
+                                    ui,
+                                    secondary,
+                                    "-1 to 1. Higher values place more trills.",
+                                );
+                                ui.add_space(12.0);
+                                ui.label(egui::RichText::new("Seed").color(body));
+                                ui.horizontal(|ui| {
+                                    let seed_edit = ui.add(
+                                        egui::TextEdit::singleline(&mut dialog.seed_text)
+                                            .desired_width((ui.available_width() - 84.0).max(80.0)),
+                                    );
+                                    if seed_edit.changed() {
+                                        if let Ok(seed) = dialog.seed_text.trim().parse::<u64>() {
+                                            dialog.seed = seed.max(1);
+                                        }
+                                    }
+                                    if ui.button("Re-roll").clicked() {
+                                        dialog.seed = crate::generate_pattern::new_seed();
+                                        dialog.seed_text = dialog.seed.to_string();
+                                    }
+                                });
+                                Self::chordstream_hint(
+                                    ui,
+                                    secondary,
+                                    "The preview and OK use this seed.",
+                                );
+                            },
+                        );
+                    }
+                    {
+                        let mut right = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(right_rect)
+                                .layout(egui::Layout::top_down(egui::Align::Min)),
+                        );
+                        right.set_clip_rect(right_rect);
+                        right.set_min_size(right_rect.size());
+                        right.set_max_size(right_rect.size());
+                        right.add_space(2.0);
+                        Self::modal_preview_title_row(
+                            &mut right,
+                            ctx,
+                            &program,
+                            "Preview",
+                            modal_section_title,
+                            &mut dialog.preview_zoom_out_steps,
+                            true,
+                        );
+                        {
+                            let (measures, note_count) =
+                                Self::pattern_preview_metrics(&dialog);
+                            Self::modal_preview_stats_line(
+                                &mut right,
+                                &program,
+                                measures,
+                                note_count,
+                            );
+                        }
+                        right.add_space(4.0);
+                        let preview_h =
+                            (body_h - modal_preview_title_h - 12.0).max(64.0);
+                        let preview_zoom = dialog.preview_zoom_out_steps;
+                        self.refresh_pattern_preview(right.ctx(), &mut dialog);
+                        self.paint_pattern_preview(
+                            &mut right,
+                            &dialog,
+                            &program,
+                            preview_h,
+                            preview_zoom,
+                        );
+                    }
+                    {
+                        let mut buttons = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(buttons_rect)
+                                .layout(egui::Layout::top_down(egui::Align::Min)),
+                        );
+                        buttons.set_clip_rect(buttons_rect);
+                        buttons.set_min_size(buttons_rect.size());
+                        buttons.set_max_size(buttons_rect.size());
+                        Self::show_dialog_button_divider(
+                            &mut buttons,
+                            program.dialog_button_divider,
+                        );
+                        buttons.horizontal(|ui| {
+                            ui.add_space(2.0);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    apply = ui
+                                        .add_sized(
+                                            [88.0, 28.0],
+                                            egui::Button::new("OK")
+                                                .min_size(egui::vec2(72.0, 28.0)),
+                                        )
+                                        .clicked();
+                                    cancel = ui
+                                        .add_sized(
+                                            [88.0, 28.0],
+                                            egui::Button::new("Cancel")
+                                                .min_size(egui::vec2(72.0, 28.0)),
+                                        )
+                                        .clicked();
+                                },
+                            );
+                        });
+                    }
+                });
+            if apply {
+                self.apply_generate_pattern(&dialog);
+            } else if !cancel && open {
+                self.generate_pattern_dialog = Some(dialog);
+            }
+        }
+
         if self.grow_dialog {
             let mut open = true;
             let mut apply = false;
@@ -47723,6 +48117,357 @@ self.document.is_some(), egui::Button::new("Properties…"))
         );
     }
 
+    fn pattern_style_hint(
+        style: crate::generate_pattern::PatternStyle,
+        lane_count: usize,
+    ) -> String {
+        if style == crate::generate_pattern::PatternStyle::Custom {
+            return format!(
+                "Custom chord-size digits for this {lane_count}-column chart."
+            );
+        }
+        format!("Chord sizes: {}", style.digits())
+    }
+
+    fn pattern_style_combo(
+        ui: &mut egui::Ui,
+        program: &ProgramAppearance,
+        style: &mut crate::generate_pattern::PatternStyle,
+    ) {
+        let body = Self::rgba(program.body_text.color);
+        ui.label(egui::RichText::new("Pattern").color(body));
+        Self::appearance_row_control_scope(ui, |ui| {
+            egui::ComboBox::from_id_salt("generate_pattern_style")
+                .selected_text(style.label())
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    for choice in crate::generate_pattern::PatternStyle::ALL {
+                        if ui
+                            .selectable_label(*style == choice, choice.label())
+                            .clicked()
+                        {
+                            *style = choice;
+                        }
+                    }
+                });
+        });
+    }
+
+    fn pattern_snap_combo(
+        ui: &mut egui::Ui,
+        program: &ProgramAppearance,
+        label: &str,
+        id: &str,
+        snap: &mut crate::generate_pattern::PatternSnap,
+    ) {
+        let body = Self::rgba(program.body_text.color);
+        ui.label(egui::RichText::new(label).color(body));
+        let selected = snap.label();
+        Self::appearance_row_control_scope(ui, |ui| {
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(selected)
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    for value in crate::generate_pattern::PATTERN_SNAP_VALUES {
+                        let choice = crate::generate_pattern::PatternSnap::Named(value);
+                        if ui
+                            .selectable_label(*snap == choice, choice.label())
+                            .clicked()
+                        {
+                            *snap = choice;
+                        }
+                    }
+                    let other_selected = matches!(
+                        snap,
+                        crate::generate_pattern::PatternSnap::Other(_)
+                    );
+                    if ui.selectable_label(other_selected, "other").clicked() {
+                        let current = snap.snap_value();
+                        *snap = crate::generate_pattern::PatternSnap::Other(current);
+                    }
+                });
+        });
+        if let crate::generate_pattern::PatternSnap::Other(value) = snap {
+            ui.add(
+                egui::DragValue::new(value)
+                    .range(1.0..=192.0)
+                    .speed(0.1)
+                    .prefix("snap "),
+            );
+        }
+    }
+
+    fn open_generate_pattern_dialog(&mut self) {
+        let EditorMode::Chart(chart_index) = self.mode else {
+            return;
+        };
+        let Some((start, end)) = self.region_samples() else {
+            self.notify("Define a chart region with Region begin/end first.".to_owned());
+            return;
+        };
+        if end <= start {
+            self.notify("The chart region must have a duration.".to_owned());
+            return;
+        }
+        let Some((begin_row, end_row)) = self.region_rows() else {
+            self.notify("Chart timing is required to generate a pattern.".to_owned());
+            return;
+        };
+        let Some(chart) = self
+            .document
+            .as_mut()
+            .and_then(|document| document.song.charts.get_mut(chart_index))
+        else {
+            return;
+        };
+        crate::note_layers::ensure_stack(chart);
+        let lane_count = chart.lane_count().max(1);
+        let earliest_row = Self::earliest_note_row(self.sync_track.as_ref());
+        let preview_begin = begin_row.min(end_row);
+        let preview_source_end = begin_row.max(end_row);
+        let source_notes: BTreeMap<_, _> = chart
+            .notes
+            .iter()
+            .filter(|(row, _)| **row >= preview_begin && **row <= preview_source_end)
+            .map(|(row, notes)| (*row, notes.clone()))
+            .collect();
+        let seed = crate::generate_pattern::new_seed();
+        self.generate_pattern_dialog = Some(GeneratePatternDialog {
+            options: crate::generate_pattern::GeneratePatternOptions {
+                earliest_row,
+                ..crate::generate_pattern::GeneratePatternOptions::default()
+            },
+            seed,
+            seed_text: seed.to_string(),
+            lane_count,
+            preview_begin,
+            preview_source_end,
+            source_notes,
+            preview_notes: BTreeMap::new(),
+            preview_view_end: preview_source_end,
+            preview_key: None,
+            preview_pending_key: None,
+            preview_changed_at: None,
+            preview_generated_at: None,
+            preview_zoom_out_steps: self.pattern_library_state.preview_zoom_out_steps,
+        });
+    }
+
+    fn apply_generate_pattern(&mut self, dialog: &GeneratePatternDialog) {
+        let EditorMode::Chart(chart_index) = self.mode else {
+            return;
+        };
+        let Some(before) = self.begin_chart_layer_edit(chart_index) else {
+            return;
+        };
+        let Some((begin_row, end_row)) = self.region_rows() else {
+            self.notify("Chart timing is required to generate a pattern.".to_owned());
+            return;
+        };
+        let earliest_row = Self::earliest_note_row(self.sync_track.as_ref());
+        let region = crate::generate_mines::RegionRows {
+            begin: begin_row,
+            end: end_row,
+        };
+        let lane_count = self
+            .document
+            .as_ref()
+            .and_then(|document| document.song.charts.get(chart_index))
+            .map(|chart| chart.lane_count())
+            .unwrap_or(0);
+        let mut options = dialog.options.clone();
+        options.earliest_row = earliest_row;
+        let outcome = {
+            let Some(chart) = self
+                .document
+                .as_mut()
+                .and_then(|document| document.song.charts.get_mut(chart_index))
+            else {
+                return;
+            };
+            crate::generate_pattern::generate_pattern(
+                &mut chart.notes,
+                region,
+                options,
+                lane_count,
+                dialog.seed,
+            )
+        };
+        let message = crate::generate_pattern::status_message(&outcome);
+        let focus_row = begin_row.min(end_row);
+        self.commit_chart_edit_hud(chart_index, before, focus_row, Some(message));
+    }
+
+    fn pattern_preview_key(dialog: &GeneratePatternDialog) -> PatternPreviewKey {
+        PatternPreviewKey {
+            options: dialog.options.clone().normalized(),
+            seed: dialog.seed.max(1),
+        }
+    }
+
+    fn refresh_pattern_preview(
+        &self,
+        ctx: &egui::Context,
+        dialog: &mut GeneratePatternDialog,
+    ) {
+        let key = Self::pattern_preview_key(dialog);
+        if dialog.preview_key.as_ref() == Some(&key) {
+            dialog.preview_pending_key = Some(key);
+            return;
+        }
+        let now = Instant::now();
+        if dialog.preview_pending_key.as_ref() != Some(&key) {
+            dialog.preview_pending_key = Some(key.clone());
+            dialog.preview_changed_at = Some(now);
+        }
+        const THROTTLE: Duration = Duration::from_millis(220);
+        const DEBOUNCE: Duration = Duration::from_millis(140);
+        let since_change = dialog
+            .preview_changed_at
+            .map(|at| now.saturating_duration_since(at))
+            .unwrap_or(Duration::ZERO);
+        let since_generate = dialog
+            .preview_generated_at
+            .map(|at| now.saturating_duration_since(at));
+        let first_preview = dialog.preview_key.is_none();
+        let throttled = since_generate.map(|elapsed| elapsed >= THROTTLE).unwrap_or(true);
+        let settled = since_change >= DEBOUNCE;
+        if !first_preview && !throttled && !settled {
+            let wait_throttle = since_generate
+                .map(|elapsed| THROTTLE.saturating_sub(elapsed))
+                .unwrap_or(THROTTLE);
+            let wait_debounce = DEBOUNCE.saturating_sub(since_change);
+            ctx.request_repaint_after(wait_throttle.min(wait_debounce).max(Duration::from_millis(16)));
+            return;
+        }
+        let view_end = dialog.preview_source_end.max(dialog.preview_begin);
+        let mut notes = dialog.source_notes.clone();
+        let region = crate::generate_mines::RegionRows {
+            begin: dialog.preview_begin,
+            end: view_end,
+        };
+        crate::generate_pattern::generate_pattern(
+            &mut notes,
+            region,
+            dialog.options.clone(),
+            dialog.lane_count.max(1),
+            dialog.seed,
+        );
+        dialog.preview_notes = notes;
+        dialog.preview_view_end = view_end;
+        dialog.preview_key = Some(key);
+        dialog.preview_generated_at = Some(now);
+    }
+
+    fn paint_pattern_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        dialog: &GeneratePatternDialog,
+        program: &ProgramAppearance,
+        viewport_height: f32,
+        zoom_out_steps: i32,
+    ) {
+        let lanes = dialog.lane_count.max(1);
+        let step = 1_i64;
+        let (begin, end) = Self::pattern_preview_paint_span(dialog);
+        let w = ui.available_width().max(1.0);
+        let h = viewport_height.max(1.0);
+        let viewport = egui::vec2(w, h);
+        let (frame_rect, _) = ui.allocate_exact_size(viewport, egui::Sense::hover());
+        self.modal_preview_paint_fixed_frame(ui, frame_rect, program);
+        let scroll_rect = Self::modal_preview_scroll_inner(frame_rect);
+        let scroll_w = scroll_rect.width().max(1.0);
+        let scroll_h = scroll_rect.height().max(1.0);
+        let (row_h, note_size, content_height) = Self::modal_preview_row_metrics(
+            scroll_w,
+            scroll_h,
+            lanes,
+            zoom_out_steps,
+            begin,
+            end,
+            step,
+        );
+        let mut preview = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(scroll_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        preview.set_clip_rect(scroll_rect);
+        preview.set_max_size(scroll_rect.size());
+        Self::show_pane_scroll(
+            &mut preview,
+            program.scrollbar_thumb,
+            program.scrollbar_track,
+            program.field_background,
+            egui::ScrollArea::vertical()
+                .id_salt("pattern-preview-scroll")
+                .max_width(scroll_w)
+                .max_height(scroll_h)
+                .auto_shrink([false, false]),
+            |ui| {
+                let inner_w = ui.available_width().max(1.0);
+                let (content_rect, _response) = ui.allocate_exact_size(
+                    egui::vec2(inner_w, content_height),
+                    egui::Sense::hover(),
+                );
+                let painter = ui.painter_at(content_rect);
+                let clip = painter.clip_rect();
+                let chart_rect = modal_preview_scroll_content_inset(content_rect, note_size);
+                let (grid_inner, lane_width) = preview_lane_grid_rect(chart_rect, lanes, note_size);
+                let draw_note_size = preview_lane_note_draw_size(note_size, lane_width);
+                let y_for_row = |row: i64| {
+                    let index = (row - begin) / step;
+                    grid_inner.top() + index as f32 * row_h + row_h * 0.5
+                };
+                self.preview_paint_beat_hlines(&painter, clip, grid_inner, begin, end, step, row_h);
+                self.assets.begin_noteskin_batch();
+                let pad = note_size;
+                for (note_row, row_notes) in &dialog.preview_notes {
+                    if *note_row < begin || *note_row > end {
+                        continue;
+                    }
+                    let y = y_for_row(*note_row);
+                    if y < clip.top() - pad || y > clip.bottom() + pad {
+                        continue;
+                    }
+                    for (lane, note) in row_notes.iter().enumerate() {
+                        if lane >= lanes || note.kind != NoteKind::Tap {
+                            continue;
+                        }
+                        let center = Pos2::new(
+                            grid_inner.left() + (lane as f32 + 0.5) * lane_width,
+                            y,
+                        );
+                        let painted = self.assets.paint_note(
+                            &painter,
+                            center,
+                            draw_note_size,
+                            lane,
+                            lanes,
+                            *note_row,
+                            false,
+                            false,
+                            255,
+                        );
+                        if !painted {
+                            painter.circle_filled(
+                                center,
+                                draw_note_size * 0.32,
+                                Color32::from_rgb(105, 165, 245),
+                            );
+                            painter.circle_stroke(
+                                center,
+                                draw_note_size * 0.32,
+                                Stroke::new(1.2_f32, Color32::BLACK),
+                            );
+                        }
+                    }
+                }
+                self.assets.flush_noteskin_batch(&painter);
+            },
+        );
+    }
+
     fn pattern_paint_notes_in_preview(
         &mut self,
         painter: &egui::Painter,
@@ -50146,6 +50891,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             || self.retract_extend_holds_dialog.is_some()
             || self.generate_mines_dialog.is_some()
             || self.generate_chordstream_dialog.is_some()
+            || self.generate_pattern_dialog.is_some()
             || self.go_to_dialog.is_some()
             || self.comment_dialog.is_some()
             || self.wipe_comments_dialog
@@ -50200,6 +50946,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.generate_mines_dialog = None;
         } else if self.generate_chordstream_dialog.is_some() {
             self.generate_chordstream_dialog = None;
+        } else if self.generate_pattern_dialog.is_some() {
+            self.generate_pattern_dialog = None;
         } else if self.go_to_dialog.is_some() {
             self.go_to_dialog = None;
         } else if self.comment_dialog.is_some() {
@@ -51616,6 +52364,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
         if self.consume_action(ctx, Action::GenerateChordstreamForRegion) {
             self.open_generate_chordstream_dialog();
+        }
+        if self.consume_action(ctx, Action::GeneratePatternForRegion) {
+            self.open_generate_pattern_dialog();
         }
         if self.consume_action(ctx, Action::CreatePatternFromSelectedNotes) {
             if let Err(message) = self.pattern_library_try_save_from_selection() {
@@ -64189,6 +64940,8 @@ mod tests {
             "FFR recolorizer",
             "Martzi Songlist Generator",
             "Zeta BGChanges Generator",
+            "qqwref",
+            "kangalioo",
             "egui",
             "symphonia",
             "libmad",
@@ -64254,6 +65007,26 @@ mod tests {
                 .find(|(name, _)| *name == "Zeta BGChanges Generator")
                 .map(|(_, urls)| *urls),
             Some(&["https://www.starke.gg/etterna/tools/bgchanges-generator"][..])
+        );
+        assert_eq!(
+            super::ABOUT_SOURCES
+                .iter()
+                .find(|(name, _)| *name == "qqwref")
+                .map(|(_, urls)| *urls),
+            Some(
+                &[
+                    "https://www.mzrg.com/js/stepmania/random%204key.html",
+                    "https://www.mzrg.com/js/stepmania/random%206key.html",
+                    "https://www.mzrg.com/js/stepmania/random%208key.html",
+                ][..]
+            )
+        );
+        assert_eq!(
+            super::ABOUT_SOURCES
+                .iter()
+                .find(|(name, _)| *name == "kangalioo")
+                .map(|(_, urls)| *urls),
+            Some(&["https://kangalio.net/stepmania-snaps/"][..])
         );
         assert!(crate::manual::SECTIONS
             .iter()

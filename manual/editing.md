@@ -32,6 +32,7 @@ When more than one chart is open, **Edit → Copy to Open Chart** and **Move to 
 
 - **Generate mines for selected region**
 - **Generate chordstream for selection region**. The notes you leave in the region decide the chord sizes. See Extra.
+- **Generate Pattern for selected region**. See Extra.
 - **Edit → X-Mod**, to turn the region into a delay, a pause, a warp, or a fake region
 - **Set to Song Preview**, which stores that span as the song's preview
 
