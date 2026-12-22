@@ -40003,94 +40003,6 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     button_disabled_border,
                 );
                 ui.set_width(ui.available_width());
-                ui.add(
-                    egui::Label::new(
-                        "Wave Filter cleans up noisy waveforms to help you find beats easier.",
-                    )
-                    .wrap(),
-                );
-                ui.add_space(10.0);
-                ui.checkbox(&mut draft.filter.enabled, "Enable Wave Filter");
-                ui.add_space(8.0);
-                ui.add_enabled_ui(draft.filter.enabled, |ui| {
-                    ui.set_width(ui.available_width());
-                    let gap = 8.0;
-                    let column_width = ((ui.available_width() - gap) * 0.5).max(140.0);
-                    let group_inner_width = (column_width - 16.0).max(100.0);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(column_width, 96.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_min_size(egui::vec2(column_width, 96.0));
-                                Self::show_dialog_group(ui, group_border, |ui| {
-                                    ui.set_min_width(group_inner_width);
-                                    ui.set_min_height(78.0);
-                                    ui.label("Filter Type");
-                                    ui.add_space(4.0);
-                                    ui.radio_value(
-                                        &mut draft.filter.filter_type,
-                                        WaveFilterType::HighPass,
-                                        "high-pass",
-                                    );
-                                    ui.radio_value(
-                                        &mut draft.filter.filter_type,
-                                        WaveFilterType::LowPass,
-                                        "low-pass",
-                                    );
-                                });
-                            },
-                        );
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(column_width, 96.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_min_size(egui::vec2(column_width, 96.0));
-                                Self::show_dialog_group(ui, group_border, |ui| {
-                                    ui.set_min_width(group_inner_width);
-                                    ui.set_min_height(78.0);
-                                    ui.label("Impulse Response");
-                                    ui.add_space(4.0);
-                                    ui.radio_value(
-                                        &mut draft.filter.response,
-                                        ImpulseResponse::Infinite,
-                                        "infinite",
-                                    );
-                                    ui.radio_value(
-                                        &mut draft.filter.response,
-                                        ImpulseResponse::Finite,
-                                        "finite",
-                                    );
-                                });
-                            },
-                        );
-                    });
-                    ui.add_space(8.0);
-                    Self::show_dialog_group(ui, group_border, |ui| {
-                        ui.set_min_width(ui.available_width().max(200.0));
-                        ui.label("Filter Strength");
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            let value_width = 28.0;
-                            let slider_width =
-                                (ui.available_width() - value_width - 10.0).max(120.0);
-                            ui.spacing_mut().slider_width = slider_width;
-                            ui.add(
-                                egui::Slider::new(&mut draft.filter.strength, 1..=10)
-                                    .show_value(true),
-                            );
-                        });
-                    });
-                    ui.add_space(8.0);
-                    ui.checkbox(
-                        &mut draft.filter.show_original,
-                        "Show filtered and original waves together",
-                    );
-                    ui.add_space(4.0);
-                    ui.checkbox(&mut draft.filter.rescale, "Rescale filtered wave");
-                });
-                ui.add_space(10.0);
                 Self::show_dialog_group(ui, group_border, |ui| {
                     ui.set_min_width(ui.available_width().max(200.0));
                     ui.label("Drawing");
@@ -40194,6 +40106,94 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     )
                     .wrap(),
                 );
+                ui.add_space(12.0);
+                ui.add(
+                    egui::Label::new(
+                        "Wave Filter cleans up noisy waveforms to help you find beats easier.",
+                    )
+                    .wrap(),
+                );
+                ui.add_space(10.0);
+                ui.checkbox(&mut draft.filter.enabled, "Enable Wave Filter");
+                ui.add_space(8.0);
+                ui.add_enabled_ui(draft.filter.enabled, |ui| {
+                    ui.set_width(ui.available_width());
+                    let gap = 8.0;
+                    let column_width = ((ui.available_width() - gap) * 0.5).max(140.0);
+                    let group_inner_width = (column_width - 16.0).max(100.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(column_width, 96.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_min_size(egui::vec2(column_width, 96.0));
+                                Self::show_dialog_group(ui, group_border, |ui| {
+                                    ui.set_min_width(group_inner_width);
+                                    ui.set_min_height(78.0);
+                                    ui.label("Filter Type");
+                                    ui.add_space(4.0);
+                                    ui.radio_value(
+                                        &mut draft.filter.filter_type,
+                                        WaveFilterType::HighPass,
+                                        "high-pass",
+                                    );
+                                    ui.radio_value(
+                                        &mut draft.filter.filter_type,
+                                        WaveFilterType::LowPass,
+                                        "low-pass",
+                                    );
+                                });
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(column_width, 96.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_min_size(egui::vec2(column_width, 96.0));
+                                Self::show_dialog_group(ui, group_border, |ui| {
+                                    ui.set_min_width(group_inner_width);
+                                    ui.set_min_height(78.0);
+                                    ui.label("Impulse Response");
+                                    ui.add_space(4.0);
+                                    ui.radio_value(
+                                        &mut draft.filter.response,
+                                        ImpulseResponse::Infinite,
+                                        "infinite",
+                                    );
+                                    ui.radio_value(
+                                        &mut draft.filter.response,
+                                        ImpulseResponse::Finite,
+                                        "finite",
+                                    );
+                                });
+                            },
+                        );
+                    });
+                    ui.add_space(8.0);
+                    Self::show_dialog_group(ui, group_border, |ui| {
+                        ui.set_min_width(ui.available_width().max(200.0));
+                        ui.label("Filter Strength");
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let value_width = 28.0;
+                            let slider_width =
+                                (ui.available_width() - value_width - 10.0).max(120.0);
+                            ui.spacing_mut().slider_width = slider_width;
+                            ui.add(
+                                egui::Slider::new(&mut draft.filter.strength, 1..=10)
+                                    .show_value(true),
+                            );
+                        });
+                    });
+                    ui.add_space(8.0);
+                    ui.checkbox(
+                        &mut draft.filter.show_original,
+                        "Show filtered and original waves together",
+                    );
+                    ui.add_space(4.0);
+                    ui.checkbox(&mut draft.filter.rescale, "Rescale filtered wave");
+                });
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     let gap = ui.spacing().item_spacing.x;
