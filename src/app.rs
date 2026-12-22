@@ -12295,7 +12295,7 @@ impl EditorApp {
     fn active_bpm_segments(&self) -> Vec<BpmSegment> {
         let mut hold = None;
         self.row_clock(self.timing_chart_index(), &mut hold)
-            .map(SyncTrack::timing_segments)
+            .map(SyncTrack::significant_bpm_segments)
             .unwrap_or_default()
     }
 
@@ -12508,7 +12508,7 @@ impl EditorApp {
         let text_size = colors.bpm_text_size;
         let pad = 2.0;
         let mut placed = Vec::new();
-        for (index, segment) in track.timing_segments().into_iter().enumerate() {
+        for (index, segment) in track.significant_bpm_segments().into_iter().enumerate() {
             let sample = track.sample_at_position(segment.row as f64);
             let y = Self::marker_screen_y(rect, sample, start, span, self.reverse_scroll);
             if y < rect.top() - 64.0 || y > rect.bottom() + 64.0 {
