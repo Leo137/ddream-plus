@@ -4471,6 +4471,34 @@ impl AppearanceColors {
 }
 
 impl EditorOptions {
+    /// Put Options window settings back to the built-in values.
+    /// Appearance, hotkeys, the waveform filter, and other windows stay as they are.
+    fn restore_options_window_defaults(&mut self) {
+        let appearance = self.appearance.clone();
+        let dark_mode = self.dark_mode;
+        let hotkeys = self.hotkeys.clone();
+        let window_inner_size = self.window_inner_size;
+        let window_outer_position = self.window_outer_position;
+        let window_maximized = self.window_maximized;
+        let comment_author = self.comment_author.clone();
+        let preview_settings = self.preview_settings;
+        let level_float_settings = self.level_float_settings;
+        let chart_info_simplified = self.chart_info_simplified;
+        let wave_filter = self.wave_filter.clone();
+        *self = Self::default();
+        self.appearance = appearance;
+        self.dark_mode = dark_mode;
+        self.hotkeys = hotkeys;
+        self.window_inner_size = window_inner_size;
+        self.window_outer_position = window_outer_position;
+        self.window_maximized = window_maximized;
+        self.comment_author = comment_author;
+        self.preview_settings = preview_settings;
+        self.level_float_settings = level_float_settings;
+        self.chart_info_simplified = chart_info_simplified;
+        self.wave_filter = wave_filter;
+    }
+
     fn sanitized(&self) -> Self {
         let mut options = self.clone();
         options.autosave_minutes = options.autosave_minutes.clamp(1, 120);
@@ -40366,11 +40394,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
         Self::restore_settings_window(ctx, previous_override);
         self.options_pane = pane;
         if restore_defaults {
-            self.editor_options = EditorOptions::default();
+            self.editor_options.restore_options_window_defaults();
             self.reconcile_active_snap();
-            self.wave_filter = WaveFilterSettings::default();
-            self.wave_filter_confirmed = false;
-            self.rebuild_filtered_waveform();
             self.assets
                 .set_noteskins(self.editor_options.noteskins.clone());
             self.apply_hold_body_draw_options();
@@ -62743,6 +62768,35 @@ mod tests {
         assert!(!super::is_assist_sound_file(std::path::Path::new(
             "tick.ogg"
         )));
+    }
+
+    #[test]
+    fn options_defaults_keep_appearance_hotkeys_and_other_windows() {
+        let mut options = EditorOptions::default();
+        options.appearance = super::AppearanceColors::pink();
+        options.dark_mode = false;
+        options.hotkeys.clear();
+        options.window_inner_size = Some([1100.0, 760.0]);
+        options.comment_author = "kept".to_owned();
+        options.chart_info_simplified = true;
+        options.wave_filter.enabled = true;
+        options.show_fps = true;
+        options.snap_list.add_custom(20.5).expect("custom snap");
+        options.noteskins.insert("dance".to_owned(), "custom-skin".to_owned());
+        options.restore_options_window_defaults();
+        assert_eq!(options.appearance, super::AppearanceColors::pink());
+        assert!(!options.dark_mode);
+        assert!(options.hotkeys.is_empty());
+        assert_eq!(options.window_inner_size, Some([1100.0, 760.0]));
+        assert_eq!(options.comment_author, "kept");
+        assert!(options.chart_info_simplified);
+        assert!(options.wave_filter.enabled);
+        assert!(!options.show_fps);
+        assert_eq!(options.snap_list, super::SnapListSettings::default());
+        assert_eq!(
+            options.noteskins,
+            EditorOptions::default().noteskins
+        );
     }
 
     #[test]

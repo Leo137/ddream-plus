@@ -24,7 +24,7 @@ The Editor page is how charting behaves. **Custom snaps** is the snap list. The 
 
 **Extras** is the background effect: which one is drawn, how strong it is, and how fast it plays.
 
-**Defaults** puts the editor settings back, and it also puts hotkeys and colors back to the built-in set. Changes apply as you set them.
+**Defaults** puts the Options settings back, including Custom snaps, Noteskins, and Judgement Graphics. Changes apply as you set them.
 
 ## Custom snaps
 
