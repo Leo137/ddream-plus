@@ -41030,7 +41030,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 .spacing(OPTIONS_GRID_SPACING)
         };
         ui.set_width(ui.available_width());
-        Self::begin_options_label_column(ui);
+        Self::begin_options_label_column(ui, pane);
         if pane != OptionsPane::JudgementGraphics {
             self.judgement_pack_list = None;
         }
@@ -41862,6 +41862,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     self.draw_judgement_graphics_options(ui);
                 }
         }
+        Self::finish_options_label_column(ui);
     }
 
     fn custom_snap_row_drag_payload(
@@ -43170,19 +43171,129 @@ self.document.is_some(), egui::Button::new("Properties…"))
         )
     }
 
-    /// Fixes the Options label column width for this pass: the widest caption
-    /// on the page last pass, but never so wide that the controls beside it
-    /// stop fitting in the pane. Call with the pane's full-width `ui`.
-    fn begin_options_label_column(ui: &egui::Ui) {
+    fn options_caption_width(ui: &egui::Ui, label: &str) -> f32 {
+        let text = egui::RichText::new(label)
+            .size(14.0)
+            .color(Self::appearance_window_text_color(ui));
+        egui::WidgetText::from(text)
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            )
+            .size()
+            .x
+    }
+
+    fn options_pane_label_width(ui: &egui::Ui, pane: OptionsPane) -> f32 {
+        let mut widest = 0.0_f32;
+        let mut consider = |label: &str, checkbox: bool| {
+            let mut needed = Self::options_caption_width(ui, label);
+            if checkbox {
+                needed += ui.spacing().icon_width + ui.spacing().icon_spacing;
+            }
+            widest = widest.max(needed.ceil());
+        };
+        match pane {
+            OptionsPane::Editor => {
+                for label in [
+                    "Starting zoom",
+                    "Starting note size",
+                    "Starting receptor height",
+                    "Starting song volume",
+                    "Default open width",
+                    "Undocked grid",
+                    "Cursor snap when placing notes",
+                    "Minimum key press to create holds",
+                    "Note placement offset compensation (ms)",
+                    "Hold split gap",
+                    "Roll split gap",
+                    "Song progress",
+                    "Recent actions history log",
+                    "Position",
+                    "Duration",
+                    "Max width",
+                    "Smooth BPM oscillations within",
+                    "Recolorize BPM cap",
+                    "Playlist end fade",
+                    "Movie clock trim",
+                    "Background effect",
+                    "Effect opacity",
+                    "Effect speed",
+                ] {
+                    consider(label, false);
+                }
+                consider("Auto-save every", true);
+            }
+            OptionsPane::CustomSnaps => consider("New snap", false),
+            OptionsPane::Noteskins => {
+                for game in NOTESKIN_GAMES {
+                    consider(Self::noteskin_game_label(game), false);
+                }
+                for label in [
+                    "Disable lift animations",
+                    "Receptor opacity",
+                    "Receptor tap explosions",
+                    "Render fake notes style",
+                    "Opacity level",
+                    "Use noteskin defaults",
+                    "StartDrawingHoldBodyOffsetFromHead",
+                    "StopDrawingHoldBodyOffsetFromTail",
+                ] {
+                    consider(label, false);
+                }
+            }
+            OptionsPane::JudgementGraphics => {
+                for label in [
+                    "Judgement",
+                    "Graphic",
+                    "Column",
+                    "Opacity",
+                    "Offset X",
+                    "Offset Y",
+                ] {
+                    consider(label, false);
+                }
+            }
+        }
+        widest
+    }
+
+    /// Fixes the Options label column width for this pass from the captions on
+    /// the page being drawn, so switching groups does not reuse the last page.
+    /// Call with the pane's full-width `ui`.
+    fn begin_options_label_column(ui: &egui::Ui, pane: OptionsPane) {
         let id = egui::Id::new(OPTIONS_LABEL_COLUMN_ID);
         let pass = ui.ctx().cumulative_pass_nr();
         let room = ui.available_width() - OPTIONS_CONTROL_SIZE[0] - OPTIONS_GRID_SPACING[0] - 60.0;
+        let measured = Self::options_pane_label_width(ui, pane);
+        let measured = if measured > 0.0 {
+            measured
+        } else {
+            OPTIONS_LABEL_WIDTH
+        };
         ui.ctx().data_mut(|data| {
             let column = data.get_temp_mut_or_default::<OptionsLabelColumn>(id);
-            let measured = if column.pass == pass { column.settled } else { column.widest };
-            let measured = if measured > 0.0 { measured } else { OPTIONS_LABEL_WIDTH };
+            column.pass = pass;
+            column.widest = measured;
+            column.settled = measured;
             column.width = measured.min(room).max(80.0);
         });
+    }
+
+    fn finish_options_label_column(ui: &egui::Ui) {
+        let id = egui::Id::new(OPTIONS_LABEL_COLUMN_ID);
+        let room = ui.available_width() - OPTIONS_CONTROL_SIZE[0] - OPTIONS_GRID_SPACING[0] - 60.0;
+        let column = ui
+            .ctx()
+            .data(|data| data.get_temp::<OptionsLabelColumn>(id))
+            .unwrap_or_default();
+        let needed = column.widest.min(room).max(80.0);
+        if (needed - column.width).abs() > 0.5 {
+            ui.ctx()
+                .request_discard("Options label column width changed");
+        }
     }
 
     fn options_label_column_width(ui: &egui::Ui) -> f32 {
@@ -64833,6 +64944,74 @@ mod tests {
         assert!(
             last <= first + 1.0 && last <= super::WAVEFORM_SETTINGS_WIDTH + 24.0,
             "waveform settings grew from {first} to {last}: {widths:?}"
+        );
+    }
+
+    fn options_label_column_width_for_test(ctx: &eframe::egui::Context) -> f32 {
+        ctx.data(|data| {
+            data.get_temp::<super::OptionsLabelColumn>(eframe::egui::Id::new(
+                super::OPTIONS_LABEL_COLUMN_ID,
+            ))
+            .map(|column| column.width)
+            .unwrap_or(0.0)
+        })
+    }
+
+    #[test]
+    fn switching_options_groups_keeps_the_label_column_on_the_first_frame() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
+        app.show_options = true;
+        app.options_pane = super::OptionsPane::CustomSnaps;
+        let mut raw = eframe::egui::RawInput::default();
+        raw.screen_rect = Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::Vec2::new(1400.0, 900.0),
+        ));
+        for _ in 0..6 {
+            let _ = ctx.run(raw.clone(), |ctx| {
+                app.draw_options(ctx);
+            });
+        }
+        let snaps_width = options_label_column_width_for_test(&ctx);
+        app.options_pane = super::OptionsPane::Noteskins;
+        let _ = ctx.run(raw.clone(), |ctx| {
+            app.draw_options(ctx);
+        });
+        let noteskins_first = options_label_column_width_for_test(&ctx);
+        for _ in 0..4 {
+            let _ = ctx.run(raw.clone(), |ctx| {
+                app.draw_options(ctx);
+            });
+        }
+        let noteskins_settled = options_label_column_width_for_test(&ctx);
+        assert!(
+            noteskins_first > snaps_width + 8.0,
+            "Noteskins kept the Custom snaps label width: {noteskins_first} vs {snaps_width}"
+        );
+        assert!(
+            (noteskins_first - noteskins_settled).abs() <= 0.5,
+            "Noteskins label width changed after the first frame: {noteskins_first} -> {noteskins_settled}"
+        );
+
+        app.options_pane = super::OptionsPane::Editor;
+        let _ = ctx.run(raw.clone(), |ctx| {
+            app.draw_options(ctx);
+        });
+        let editor_first = options_label_column_width_for_test(&ctx);
+        for _ in 0..4 {
+            let _ = ctx.run(raw.clone(), |ctx| {
+                app.draw_options(ctx);
+            });
+        }
+        let editor_settled = options_label_column_width_for_test(&ctx);
+        assert!(
+            (editor_first - editor_settled).abs() <= 0.5,
+            "Editor label width changed after the first frame: {editor_first} -> {editor_settled}"
+        );
+        assert!(
+            editor_first > snaps_width + 8.0,
+            "Editor kept the Custom snaps label width: {editor_first} vs {snaps_width}"
         );
     }
 
