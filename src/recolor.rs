@@ -1675,6 +1675,7 @@ pub fn repin_span(track: &mut SyncTrack, start: i64, end: i64, pins: &BTreeMap<i
             position_48: row,
             selected: false,
             locked: false,
+            bpm_change: false,
         });
     }
     track.replace_markers(markers);
@@ -2343,6 +2344,7 @@ pub fn restore_span_markers(track: &mut SyncTrack, effect: &RequantizeEffect) {
             position_48: position,
             selected: false,
             locked: false,
+            bpm_change: false,
         });
     }
     let markers = track.markers.clone();
@@ -3684,24 +3686,28 @@ mod tests {
                 position_48: 0,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 48_000,
                 position_48: 48,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 90_000,
                 position_48: 96,
                 selected: true,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 200_000,
                 position_48: 400,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
         ];
         let mut effect = stored_effect(vec![(96, 0)], (48, 200));

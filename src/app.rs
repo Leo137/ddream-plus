@@ -59898,12 +59898,14 @@ mod tests {
                 position_48: 0,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             super::Marker {
                 sample: 20_000,
                 position_48: ROWS_PER_BEAT * 40,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
         ];
         let stop_row = ROWS_PER_BEAT * 8;

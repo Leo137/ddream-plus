@@ -111,6 +111,7 @@ pub fn revert_region_markers(track: &mut SyncTrack, region: &AppliedRegion) -> R
             position_48: position,
             selected: false,
             locked: false,
+            bpm_change: false,
         });
     }
     if region.inserted > 0 {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use crate::model::{
@@ -15,6 +15,9 @@ pub struct Marker {
     pub position_48: i64,
     pub selected: bool,
     pub locked: bool,
+    /// Authored, inserted, or moved BPM change. Display keeps this row even
+    /// when a short sub-beat span cannot reconstruct a different pair BPM.
+    pub bpm_change: bool,
 }
 
 impl Marker {
@@ -343,6 +346,7 @@ impl SyncTrack {
         positions.dedup();
         track.stops = stops;
         track.set_delays(song.delays.clone());
+        let bpm_rows: BTreeSet<i64> = song.bpms.iter().map(|segment| segment.row).collect();
         track.markers = positions
             .into_iter()
             .filter_map(|position_48| {
@@ -355,9 +359,13 @@ impl SyncTrack {
                     position_48,
                     selected: false,
                     locked: false,
+                    bpm_change: bpm_rows.contains(&position_48),
                 })
             })
             .collect();
+        if let Some(first) = track.markers.first_mut() {
+            first.bpm_change = true;
+        }
         // A huge BPM puts several beats on one sample. Validation would drop all
         // but the first, and the beats after it would be stretched across the
         // next real beat. One sample apart keeps every beat in place.
@@ -1574,6 +1582,7 @@ impl SyncTrack {
                     position_48: position,
                     selected: false,
                     locked: false,
+                    bpm_change: false,
                 });
                 inserted += 1;
             }
@@ -1597,6 +1606,7 @@ impl SyncTrack {
         first.sample = (-sm_offset_seconds * self.sample_rate.max(1) as f64).round() as i64;
         first.position_48 = 0;
         self.markers.truncate(1);
+        first.bpm_change = true;
         self.markers[0] = first;
         let spacing = 60.0 / bpm * self.sample_rate as f64;
         let mut index = 1;
@@ -1606,6 +1616,7 @@ impl SyncTrack {
                 position_48: first.position_48 + index * ROWS_PER_BEAT,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             });
             index += 1;
         }
@@ -1797,6 +1808,7 @@ impl SyncTrack {
                 position_48,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
         );
         true
@@ -1837,6 +1849,7 @@ impl SyncTrack {
                 position_48: last.position_48 + index * ROWS_PER_BEAT,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             });
             index += 1;
         }
@@ -1858,7 +1871,17 @@ impl SyncTrack {
             if bpm <= 0.0 {
                 continue;
             }
-            if previous.is_none_or(|value: f64| (value - bpm).abs() > 0.000_5) {
+            // A span shorter than a beat cannot hold a 0.011 rounding label
+            // such as 169.997 / 170.008, so those pairs use the sample slack.
+            let span_rows = pair[1].position_48 - pair[0].position_48;
+            let threshold = if span_rows < ROWS_PER_BEAT {
+                self.bpm_rounding_tolerance(&pair[0], &pair[1])
+                    .max(0.000_5)
+            } else {
+                0.000_5
+            };
+            let reconstructed = previous.is_none_or(|value: f64| (value - bpm).abs() > threshold);
+            if reconstructed || pair[0].bpm_change {
                 segments.push(BpmSegment {
                     row: pair[0].position_48,
                     bpm,
@@ -1892,6 +1915,7 @@ impl SyncTrack {
             position_48: row,
             selected: false,
             locked: false,
+            bpm_change: false,
         });
         self.sort_and_validate();
         self.markers.iter().any(|marker| marker.position_48 == row)
@@ -1911,6 +1935,7 @@ impl SyncTrack {
             return false;
         }
         self.retime_span_to_bpm(row, next_row, bpm);
+        self.set_bpm_change_at_row(row, true);
         true
     }
 
@@ -1936,6 +1961,7 @@ impl SyncTrack {
             return false;
         }
         self.retime_span_to_bpm(previous.row, next_row, previous.bpm);
+        self.set_bpm_change_at_row(row, false);
         self.drop_subbeat_at_row(row);
         self.drop_colinear_subbeats_between(previous.row, next_row, None);
         true
@@ -1975,6 +2001,8 @@ impl SyncTrack {
         }
         self.retime_span_to_bpm(previous.row, Some(to_row), previous.bpm);
         self.retime_span_to_bpm(to_row, next_row, bpm);
+        self.set_bpm_change_at_row(from_row, false);
+        self.set_bpm_change_at_row(to_row, true);
         if from_row != to_row {
             self.drop_subbeat_at_row(from_row);
         }
@@ -1990,6 +2018,17 @@ impl SyncTrack {
             self.drop_subbeat_at_row(to_row);
         }
         true
+    }
+
+    fn set_bpm_change_at_row(&mut self, row: i64, bpm_change: bool) {
+        self.invalidate_timing();
+        if let Some(marker) = self
+            .markers
+            .iter_mut()
+            .find(|marker| marker.position_48 == row)
+        {
+            marker.bpm_change = bpm_change;
+        }
     }
 
     /// A BPM change on a row that is not a beat lives on a sub-beat. Once that
@@ -2337,6 +2376,7 @@ impl SyncTrack {
             position_48,
             selected: false,
             locked: false,
+            bpm_change: false,
         });
         self.sort_and_validate();
         self.markers
@@ -2519,6 +2559,7 @@ mod tests {
                     position_48: index * ROWS_PER_BEAT,
                     selected: false,
                     locked: false,
+                    bpm_change: false,
                 })
                 .collect(),
             stops: Vec::new(),
@@ -2561,6 +2602,7 @@ mod tests {
             position_48: ROWS_PER_BEAT * 2 + 4,
             selected: false,
             locked: false,
+            bpm_change: false,
         });
         track.markers.sort_by_key(|marker| (marker.position_48, marker.sample));
         let delta = track.collapse_rows_for_pause(
@@ -2655,6 +2697,7 @@ mod tests {
             position_48: ROWS_PER_BEAT * 2 + 4,
             selected: false,
             locked: false,
+            bpm_change: false,
         });
         track.markers.sort_by_key(|marker| (marker.position_48, marker.sample));
         let start = track.markers[1].sample;
@@ -2785,6 +2828,7 @@ mod tests {
                 position_48: 2 * ROWS_PER_BEAT + ROWS_PER_BEAT / 2,
                 selected: true,
                 locked: false,
+                bpm_change: false,
             },
         );
         track.markers[2].selected = true;
@@ -2861,18 +2905,21 @@ mod tests {
                 position_48: 24,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 12_000,
                 position_48: 0,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 36_000,
                 position_48: ROWS_PER_BEAT,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
         ];
         assert_eq!(track.first_beat_sample(), Some(12_000));
@@ -2894,24 +2941,28 @@ mod tests {
                 position_48: 0,
                 selected: true,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 8_000,
                 position_48: 24,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 12_000,
                 position_48: ROWS_PER_BEAT,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 36_000,
                 position_48: ROWS_PER_BEAT * 2,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
         ];
         track.select_sample_range(12_000, 8_000, false);
@@ -2933,18 +2984,21 @@ mod tests {
                 position_48: 0,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 101,
                 position_48: 24,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
             Marker {
                 sample: 102,
                 position_48: ROWS_PER_BEAT,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             },
         ];
         track.select_sample_range_f64(101.4, 100.6, false);
@@ -3180,24 +3234,28 @@ mod tests {
                     position_48: 0,
                     selected: false,
                     locked: false,
+                    bpm_change: false,
                 },
                 Marker {
                     sample: 14_400,
                     position_48: ROWS_PER_BEAT,
                     selected: false,
                     locked: false,
+                    bpm_change: false,
                 },
                 Marker {
                     sample: 38_400,
                     position_48: ROWS_PER_BEAT * 2,
                     selected: false,
                     locked: false,
+                    bpm_change: false,
                 },
                 Marker {
                     sample: 62_400,
                     position_48: ROWS_PER_BEAT * 3,
                     selected: false,
                     locked: false,
+                    bpm_change: false,
                 },
             ],
             stops: Vec::new(),
@@ -3295,6 +3353,7 @@ mod tests {
                 position_48: index * ROWS_PER_BEAT,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             });
         }
         track.sort_and_validate();
@@ -3751,6 +3810,7 @@ mod tests {
                 position_48: index * ROWS_PER_BEAT,
                 selected: false,
                 locked: false,
+                bpm_change: false,
             });
         }
         track.sort_and_validate();
@@ -4421,12 +4481,14 @@ mod tests {
             position_48: 192,
             selected: false,
             locked: false,
+            bpm_change: false,
         }];
         let moved = [Marker {
             sample: 90_000,
             position_48: 192,
             selected: false,
             locked: false,
+            bpm_change: false,
         }];
         assert_eq!(
             SyncTrack::first_changed_marker_sample(&before, &moved),
@@ -4437,7 +4499,74 @@ mod tests {
             position_48: 192,
             selected: true,
             locked: false,
+            bpm_change: false,
         }];
         assert_eq!(SyncTrack::first_changed_marker_sample(&before, &selected), None);
+    }
+
+    #[test]
+    fn moving_a_displayed_bpm_change_one_sixteenth_forward_relocates_the_marker() {
+        let mut song = Song::default();
+        song.bpms = vec![BpmSegment {
+            row: 0,
+            bpm: 169.999999,
+        }];
+        song.offset_seconds = -0.225986;
+        let mut track = SyncTrack::from_song(&song, 44_100, 44_100 * 200);
+        let from = ROWS_PER_BEAT;
+        let dest = from + 12;
+        let moved_bpm = track
+            .timing_segments()
+            .iter()
+            .find(|segment| segment.row == from)
+            .expect("beat 1 is a displayed BPM change on Be Your Star")
+            .bpm;
+        assert!(track.move_bpm_change(from, dest));
+        assert!(track.set_bpm_from_row(dest, moved_bpm));
+        let segments = track.timing_segments();
+        assert!(
+            segments.iter().any(|segment| segment.row == dest),
+            "moved change missing: {segments:?}"
+        );
+        assert!(
+            !segments.iter().any(|segment| segment.row == from),
+            "old beat still shows a change: {segments:?}"
+        );
+        assert!(track
+            .markers
+            .iter()
+            .any(|marker| marker.position_48 == dest && marker.is_subbeat()));
+        let dest_segment = segments
+            .iter()
+            .find(|segment| segment.row == dest)
+            .unwrap();
+        assert!(
+            (dest_segment.bpm - moved_bpm).abs() < 0.05,
+            "{segments:?}"
+        );
+    }
+
+    #[test]
+    fn moving_a_real_bpm_change_one_sixteenth_forward_relocates_the_marker() {
+        let mut song = Song::default();
+        song.bpms = vec![BpmSegment { row: 0, bpm: 170.0 }];
+        let mut track = SyncTrack::from_song(&song, 44_100, 44_100 * 8);
+        let change_row = ROWS_PER_BEAT * 2;
+        assert!(track.set_bpm_from_row(change_row, 160.0));
+        let dest = change_row + 12;
+        assert!(track.move_bpm_change(change_row, dest));
+        let segments = track.timing_segments();
+        assert!(
+            segments.iter().any(|segment| segment.row == dest),
+            "moved change missing: {segments:?}"
+        );
+        assert!(
+            !segments.iter().any(|segment| segment.row == change_row),
+            "old beat still shows a change: {segments:?}"
+        );
+        assert!(track
+            .markers
+            .iter()
+            .any(|marker| marker.position_48 == dest && marker.is_subbeat()));
     }
 }
