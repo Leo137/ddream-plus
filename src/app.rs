@@ -41915,7 +41915,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         ui.add(
             egui::Label::new(
                 egui::RichText::new(
-                    "Custom snaps land on the closest 192nds. StepMania and Etterna cannot store other snaps.",
+                    "Custom snaps land on the closest 192nd using an approximation formula.",
                 )
                 .size(14.0)
                 .color(Self::appearance_window_text_color(ui)),
