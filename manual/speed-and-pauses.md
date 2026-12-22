@@ -48,7 +48,7 @@ A label is a name on a beat, for you. It does not change how the chart plays.
 
 The marks follow the chart on screen: the song clock, or that difficulty's own timing if it has one.
 
-Click a mark to open the BPM change window. **Edit → X-Mod → Add BPM change at current position** places one at the cursor. You can select, cut, copy, and paste these marks the same way as scrolls and speeds. A saved pattern stores them as BPM changes. Moving a BPM change onto a row that is not a beat uses a sub-beat. When that change moves away or is deleted, the unused sub-beat is removed.
+Click a mark to open the BPM change window. **Edit → X-Mod → Add BPM change at current position** places one at the cursor. You can select, cut, copy, and paste these marks the same way as scrolls and speeds. A saved pattern stores them as BPM changes. Moving a BPM change onto a row that is not a beat uses a sub-beat. The beats after that mark keep the moved BPM until the next BPM change. When that change moves away or is deleted, the unused sub-beat is removed.
 
 **Tools → Remove redundant bpm changes** drops any BPM change that is the same tempo as the one before it. It cleans the song BPM list, and the open difficulty as well when that chart has its own timing.
 
