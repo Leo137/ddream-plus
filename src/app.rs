@@ -41737,61 +41737,219 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
     }
 
-    fn draw_custom_snaps_options(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            "Custom snaps land on the closest 192nds. StepMania and Etterna cannot store other snaps.",
-        );
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label("New snap");
-            ui.add(
-                egui::DragValue::new(&mut self.custom_snap_draft)
-                    .range(1.0..=192.0)
-                    .speed(0.1)
-                    .max_decimals(3),
-            );
-            if ui.button("Add").clicked() {
-                if self
-                    .editor_options
-                    .snap_list
-                    .add_custom(self.custom_snap_draft)
-                    .is_some()
-                {
-                    self.persist_editor_options_if_changed();
-                }
-            }
+    fn custom_snap_list_button(
+        ui: &mut egui::Ui,
+        enabled: bool,
+        label: &str,
+        size: [f32; 2],
+    ) -> egui::Response {
+        ui.add_enabled(
+            enabled,
+            egui::Button::new(
+                egui::RichText::new(label).color(Self::appearance_button_text_color(ui)),
+            )
+            .fill(Self::appearance_button_fill(ui))
+            .min_size(egui::vec2(size[0], size[1])),
+        )
+    }
+
+    #[cfg(test)]
+    fn custom_snap_button_xs_id() -> egui::Id {
+        egui::Id::new("custom_snap_button_xs")
+    }
+
+    #[cfg(test)]
+    fn note_custom_snap_button_x(ctx: &egui::Context, column: usize, x: f32) {
+        ctx.data_mut(|data| {
+            data.get_temp_mut_or_default::<[Vec<f32>; 3]>(Self::custom_snap_button_xs_id())
+                [column]
+                .push(x);
         });
-        ui.add_space(8.0);
+    }
+
+    fn draw_custom_snaps_options(&mut self, ui: &mut egui::Ui) {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(
+                    "Custom snaps land on the closest 192nds. StepMania and Etterna cannot store other snaps.",
+                )
+                .size(14.0)
+                .color(Self::appearance_window_text_color(ui)),
+            )
+            .wrap(),
+        );
+        Self::options_section_heading(ui, "Add snap", true);
+        egui::Grid::new("custom_snaps_add")
+            .num_columns(2)
+            .min_col_width(0.0)
+            .spacing(OPTIONS_GRID_SPACING)
+            .show(ui, |ui| {
+                Self::editor_options_label(ui, "New snap");
+                ui.horizontal(|ui| {
+                    Self::appearance_row_control_add_sized(
+                        ui,
+                        OPTIONS_CONTROL_SIZE,
+                        egui::DragValue::new(&mut self.custom_snap_draft)
+                            .range(1.0..=192.0)
+                            .speed(0.1)
+                            .max_decimals(3),
+                    )
+                    .on_hover_text("Snap from 1 to 192. Decimals such as 20.5 are allowed.");
+                    if Self::appearance_button(ui, "Add")
+                        .on_hover_text("Add this snap to the list.")
+                        .clicked()
+                    {
+                        if self
+                            .editor_options
+                            .snap_list
+                            .add_custom(self.custom_snap_draft)
+                            .is_some()
+                        {
+                            self.persist_editor_options_if_changed();
+                        }
+                    }
+                });
+                ui.end_row();
+            });
+
+        Self::options_section_heading(ui, "Snap list", false);
         let mut changed = false;
         let mut move_up = None;
         let mut move_down = None;
         let mut delete = None;
         let count = self.editor_options.snap_list.entries.len();
-        for index in 0..count {
-            let entry = self.editor_options.snap_list.entries[index];
-            ui.horizontal(|ui| {
-                let mut shown = !entry.hidden();
-                if ui.checkbox(&mut shown, "").changed() {
-                    self.editor_options.snap_list.entries[index].set_hidden(!shown);
-                    changed = true;
-                }
-                ui.label(entry_label(entry));
-                if ui.add_enabled(index > 0, egui::Button::new("Up")).clicked() {
-                    move_up = Some(index);
-                }
-                if ui
-                    .add_enabled(index + 1 < count, egui::Button::new("Down"))
-                    .clicked()
-                {
-                    move_down = Some(index);
-                }
-                if let SnapListEntry::Custom { id, .. } = entry {
-                    if ui.button("Delete").clicked() {
-                        delete = Some(id);
+        let font = ui
+            .style()
+            .text_styles
+            .get(&egui::TextStyle::Body)
+            .cloned()
+            .unwrap_or_else(|| egui::FontId::proportional(14.0));
+        let name_width = self
+            .editor_options
+            .snap_list
+            .entries
+            .iter()
+            .map(|entry| {
+                ui.ctx().fonts(|fonts| {
+                    fonts
+                        .layout_no_wrap(
+                            entry_label(*entry),
+                            font.clone(),
+                            egui::Color32::PLACEHOLDER,
+                        )
+                        .size()
+                        .x
+                })
+            })
+            .fold(88.0, f32::max)
+            + 8.0;
+        let row_height = OPTIONS_CONTROL_SIZE[1].max(ui.spacing().interact_size.y);
+        const CHECK_WIDTH: f32 = 28.0;
+        const MOVE_BUTTON: [f32; 2] = [52.0, 22.0];
+        const DELETE_BUTTON: [f32; 2] = [64.0, 22.0];
+        let move_size = [MOVE_BUTTON[0], row_height];
+        let delete_size = [DELETE_BUTTON[0], row_height];
+        let header_color = Self::appearance_window_text_color(ui);
+        egui::Grid::new("custom_snaps_list")
+            .num_columns(5)
+            .min_col_width(0.0)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                ui.allocate_exact_size(
+                    egui::vec2(CHECK_WIDTH, row_height),
+                    egui::Sense::hover(),
+                );
+                ui.add_sized(
+                    [name_width, row_height],
+                    egui::Label::new(
+                        egui::RichText::new("Snap").size(12.0).color(header_color),
+                    ),
+                );
+                ui.add_sized(
+                    move_size,
+                    egui::Label::new(
+                        egui::RichText::new("Order").size(12.0).color(header_color),
+                    ),
+                );
+                ui.allocate_exact_size(
+                    egui::vec2(move_size[0], row_height),
+                    egui::Sense::hover(),
+                );
+                ui.allocate_exact_size(
+                    egui::vec2(delete_size[0], row_height),
+                    egui::Sense::hover(),
+                );
+                ui.end_row();
+
+                for index in 0..count {
+                    let entry = self.editor_options.snap_list.entries[index];
+                    let mut shown = !entry.hidden();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(CHECK_WIDTH, row_height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            if Self::options_checkbox(ui, &mut shown, "")
+                                .on_hover_text(
+                                    "Show this snap in View → Snap and with Left and Right.",
+                                )
+                                .changed()
+                            {
+                                self.editor_options.snap_list.entries[index]
+                                    .set_hidden(!shown);
+                                changed = true;
+                            }
+                        },
+                    );
+                    let name_color = if shown {
+                        Self::appearance_window_text_color(ui)
+                    } else {
+                        ui.visuals().weak_text_color()
+                    };
+                    ui.add_sized(
+                        [name_width, row_height],
+                        egui::Label::new(
+                            egui::RichText::new(entry_label(entry))
+                                .size(14.0)
+                                .color(name_color),
+                        ),
+                    );
+                    let up = Self::custom_snap_list_button(ui, index > 0, "Up", move_size)
+                        .on_hover_text("Move this snap up.");
+                    #[cfg(test)]
+                    Self::note_custom_snap_button_x(ui.ctx(), 0, up.rect.left());
+                    if up.clicked() {
+                        move_up = Some(index);
                     }
+                    let down = Self::custom_snap_list_button(
+                        ui,
+                        index + 1 < count,
+                        "Down",
+                        move_size,
+                    )
+                    .on_hover_text("Move this snap down.");
+                    #[cfg(test)]
+                    Self::note_custom_snap_button_x(ui.ctx(), 1, down.rect.left());
+                    if down.clicked() {
+                        move_down = Some(index);
+                    }
+                    if let SnapListEntry::Custom { id, .. } = entry {
+                        let remove =
+                            Self::custom_snap_list_button(ui, true, "Delete", delete_size)
+                                .on_hover_text("Remove this custom snap.");
+                        #[cfg(test)]
+                        Self::note_custom_snap_button_x(ui.ctx(), 2, remove.rect.left());
+                        if remove.clicked() {
+                            delete = Some(id);
+                        }
+                    } else {
+                        ui.allocate_exact_size(
+                            egui::vec2(delete_size[0], row_height),
+                            egui::Sense::hover(),
+                        );
+                    }
+                    ui.end_row();
                 }
             });
-        }
         if let Some(index) = move_up {
             changed |= self.editor_options.snap_list.move_entry(index, -1);
         }
@@ -64384,6 +64542,72 @@ mod tests {
         assert!(
             last <= first + 1.0 && last <= super::WAVEFORM_SETTINGS_WIDTH + 24.0,
             "waveform settings grew from {first} to {last}: {widths:?}"
+        );
+    }
+
+    #[test]
+    fn custom_snaps_options_align_reorder_buttons() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
+        app.show_options = true;
+        app.options_pane = super::OptionsPane::CustomSnaps;
+        app.editor_options
+            .snap_list
+            .add_custom(20.5)
+            .expect("custom snap");
+        let mut raw = eframe::egui::RawInput::default();
+        raw.screen_rect = Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::Vec2::new(1400.0, 900.0),
+        ));
+        let mut widths = Vec::new();
+        let mut up_xs = Vec::new();
+        let mut down_xs = Vec::new();
+        let mut delete_xs = Vec::new();
+        for _ in 0..8 {
+            ctx.data_mut(|data| {
+                data.insert_temp(
+                    EditorApp::custom_snap_button_xs_id(),
+                    [Vec::<f32>::new(), Vec::new(), Vec::new()],
+                );
+            });
+            let _ = ctx.run(raw.clone(), |ctx| {
+                app.draw_options(ctx);
+            });
+            if let Some(rect) = ctx.memory(|mem| {
+                mem.area_rect(eframe::egui::Id::new("options-window-grouped"))
+            }) {
+                widths.push(rect.width());
+            }
+            let columns = ctx.data(|data| {
+                data.get_temp::<[Vec<f32>; 3]>(EditorApp::custom_snap_button_xs_id())
+                    .unwrap_or_default()
+            });
+            up_xs = columns[0].clone();
+            down_xs = columns[1].clone();
+            delete_xs = columns[2].clone();
+        }
+        assert!(
+            widths.len() >= 4,
+            "options window did not open: {widths:?}"
+        );
+        let first = widths[1];
+        let last = *widths.last().unwrap();
+        assert!(
+            (last - first).abs() <= 1.0,
+            "options window grew from {first} to {last}: {widths:?}"
+        );
+        assert_eq!(up_xs.len(), app.editor_options.snap_list.entries.len());
+        assert_eq!(down_xs.len(), up_xs.len());
+        assert_eq!(delete_xs.len(), 1);
+        let aligned = |xs: &[f32]| {
+            xs.windows(2)
+                .all(|pair| (pair[0] - pair[1]).abs() <= 0.5)
+        };
+        assert!(aligned(&up_xs), "Up buttons are not aligned: {up_xs:?}");
+        assert!(
+            aligned(&down_xs),
+            "Down buttons are not aligned: {down_xs:?}"
         );
     }
 
