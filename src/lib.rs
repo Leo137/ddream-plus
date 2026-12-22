@@ -24,6 +24,7 @@ pub mod pattern_library;
 pub mod playlist;
 pub mod preview;
 pub mod comments;
+pub mod custom_snaps;
 pub mod dialog_focus;
 pub mod dwi;
 pub mod edit_focus;

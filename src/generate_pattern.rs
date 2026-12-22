@@ -215,22 +215,7 @@ pub fn new_seed() -> u64 {
 
 /// Kangalioo spacing sequence for `snap` notes per measure, in 192nds.
 pub fn snap_spacing_192nds(snap: f64) -> Vec<i64> {
-    let snap = snap.clamp(1.0, 192.0);
-    let mut lengths = Vec::new();
-    let mut carry = 0.0;
-    loop {
-        let length = ROWS_PER_MEASURE as f64 / snap + carry;
-        let rounded = (length - 1e-5).ceil();
-        lengths.push((rounded as i64).max(1));
-        carry = length - rounded;
-        if carry.abs() < 1e-5 {
-            break;
-        }
-        if lengths.len() > 10_000 {
-            break;
-        }
-    }
-    lengths
+    crate::custom_snaps::snap_spacing_192nds(snap)
 }
 
 pub fn snap_gap_rows(snap: PatternSnap) -> i64 {

@@ -6,7 +6,7 @@ Page Up and Page Down step one measure. Hold Shift, with a snap selected, and th
 
 The wheel over the chart steps one snap per click, Shift or no Shift. In the Sync pane it does something else: Shift+wheel nudges the beat by a larger amount, and Ctrl+wheel changes the BPM.
 
-Left and Right do not scroll. They change the snap, coarser or finer. The same choices are under **View → Snap**.
+Left and Right do not scroll. They change the snap, following the order in **Options → Custom snaps**. The same choices are under **View → Snap**.
 
 ## The rest of the keys
 

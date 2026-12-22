@@ -2,7 +2,7 @@
 
 ## Options
 
-The Editor page is how charting behaves. The Noteskins page is the note graphics, described below. **Judgement Graphics** is the judgement pack. The page is split into sections.
+The Editor page is how charting behaves. **Custom snaps** is the snap list. The Noteskins page is the note graphics, described below. **Judgement Graphics** is the judgement pack. The page is split into sections.
 
 **Workspace** is the layout a file opens with. **Single pane mode** keeps one difficulty open at a time. Launching another one replaces the pane you already have. **Starting zoom**, **Starting note size**, **Starting receptor height**, and **Default open width** are what a file opens with. **Starting song volume** is the music volume when the program starts. **Undocked grid** is the Shift snap for a floating pane.
 
@@ -26,6 +26,12 @@ The Editor page is how charting behaves. The Noteskins page is the note graphics
 
 **Defaults** puts the editor settings back, and it also puts hotkeys and colors back to the built-in set. Changes apply as you set them.
 
+## Custom snaps
+
+**Options → Custom snaps** is the snap list. By default it is 4ths through 192nds, and no custom snaps are created. Add a snap from 1 to 192, including a decimal such as 20.5. A custom snap can use the same number as a standard snap. StepMania and Etterna only store 192nds, so a snap that does not divide 192 lands on the closest 192nds. Up and Down change the order. Uncheck a snap to hide it from **View → Snap** and from Left and Right. Delete removes a custom snap. If the snap you are using is hidden or deleted, the editor switches to the nearest remaining snap.
+
+Custom snaps share one fill color and one status text color in **Tools → Appearance → Program → Snaps**. Those colors start from the 192nds colors of the current theme. Notes keep the usual colors of the rows they land on.
+
 ## Hotkeys
 
 **Tools → Hotkeys** lists every command, in groups: File, Playback, Navigation, Editing, Sync, View, Comments, Note Layers, X-Mod, and Playlist mode.
@@ -38,7 +44,7 @@ Shift+`1` always places a mine in column 1. That key cannot be given to another 
 
 **Tools → Appearance** is colors, fonts, and line sizes. The sections are Program, Waveform Layer, Note Fallback Layer, Editor, Song progress, Beat Layer, X-Mod Layer, Level Panes, and Color Presets.
 
-Program is the menus, buttons, and the font. The layer pages are the chart drawing: waveform, beat lines, X-Mod marks, panes, and the song progress bar. Color Presets applies a whole theme, such as Dark mode or Light mode, and keeps the font you already chose.
+Program is the menus, buttons, and the font. The layer pages are the chart drawing: waveform, beat lines, X-Mod marks, panes, and the song progress bar. Color Presets applies a whole theme, such as Dark mode or Light mode, and keeps the font you already chose. Snap colors include a shared Custom snap fill and status text.
 
 On a color row, Copy and Paste use color text. `255, 128, 0` and `#FF8000` both work. **Save JSON** and **Load JSON** store a theme in a file.
 

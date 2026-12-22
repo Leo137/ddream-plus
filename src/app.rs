@@ -78,6 +78,10 @@ use crate::songlist::{
     sort_songs, SongListEntry, SongListFill, SongListSort, SongListStyle, SongListTextRole,
     SongListTextStyle,
 };
+use crate::custom_snaps::{
+    active_hud_label, active_label, advance_snap_row, entry_label, min_snap_step, snap_length_beats,
+    snap_row_floor, snap_row_nearest, ActiveSnap, SnapListEntry, SnapListSettings,
+};
 use crate::sync::{Marker, SyncTrack};
 use crate::waveform::{
     FilteredWave, ImpulseResponse, RawSamples, WaveFilterSettings, WaveFilterType,
@@ -1464,6 +1468,9 @@ struct EditorOptions {
     /// Waveform filter. Stored in `preferences.json`.
     #[serde(default)]
     wave_filter: WaveFilterSettings,
+    /// Ordered snap list, including custom snaps. Stored in `preferences.json`.
+    #[serde(default)]
+    snap_list: SnapListSettings,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2756,6 +2763,9 @@ struct ProgramAppearance {
     #[serde(default = "default_appearance_nav_inactive_text")]
     appearance_nav_inactive_text: ProgramTextAppearance,
     snaps: [SnapAppearance; 10],
+    /// Shared fill and status text for every custom snap. Missing files copy 192nds.
+    #[serde(default)]
+    custom_snap: SnapAppearance,
     #[serde(deserialize_with = "deserialize_rgb_or_rgba")]
     snap_border: [u8; 4],
     snap_border_width: f32,
@@ -2911,6 +2921,10 @@ impl ProgramAppearance {
                 fill,
                 status_text: fill,
             }),
+            custom_snap: SnapAppearance {
+                fill: fills[9],
+                status_text: fills[9],
+            },
             snap_border: [0, 0, 0, 255],
             snap_border_width: 2.0,
             recent_title: [204, 204, 204, 255],
@@ -2997,6 +3011,7 @@ impl ProgramAppearance {
             let text = EditorApp::contrasting_color(fill, Color32::from_rgb(245, 245, 245), 4.5);
             snap.status_text = [text.r(), text.g(), text.b(), text.a()];
         }
+        value.custom_snap = value.snaps[9];
         value.recent_title = [32, 32, 32, 255];
         value.recent_link = [0, 99, 177, 255];
         value.recent_path = [96, 96, 96, 255];
@@ -3171,6 +3186,7 @@ impl ProgramAppearance {
                 status_text: [113, 113, 113, 255],
             },
         ];
+        value.custom_snap = value.snaps[9];
         value
     }
 
@@ -3826,6 +3842,7 @@ impl Default for EditorOptions {
             snow_opacity: default_snow_opacity(),
             ambient_effect_speed: default_ambient_effect_speed(),
             wave_filter: WaveFilterSettings::default(),
+            snap_list: SnapListSettings::default(),
         }
     }
 }
@@ -4647,6 +4664,7 @@ impl EditorOptions {
             .note_size_level
             .clamp(1, max_note_size_level());
         options.wave_filter = options.wave_filter.sanitized();
+        options.snap_list = options.snap_list.sanitized();
         options
     }
 }
@@ -4827,6 +4845,9 @@ struct Preferences {
     /// True after Waveform settings has been confirmed at least once.
     #[serde(default)]
     wave_filter_confirmed: bool,
+    /// Ordered snap list, including custom snaps. Missing keys keep the standard list.
+    #[serde(default)]
+    snap_list: SnapListSettings,
     /// The first-launch style screen has been confirmed. A file that predates
     /// this key is treated as already completed.
     #[serde(default)]
@@ -4921,6 +4942,7 @@ impl Preferences {
             ambient_effect_speed: options.ambient_effect_speed,
             wave_filter: options.wave_filter.clone(),
             wave_filter_confirmed: false,
+            snap_list: options.snap_list.clone(),
             style_wizard_completed: false,
             visibility_stored: false,
             opacity_stored: false,
@@ -4985,6 +5007,7 @@ impl Preferences {
         options.snow_opacity = self.snow_opacity;
         options.ambient_effect_speed = self.ambient_effect_speed;
         options.wave_filter = self.wave_filter.clone().sanitized();
+        options.snap_list = self.snap_list.clone().sanitized();
     }
 
     fn copy_visibility_from(&mut self, other: &Self) {
@@ -6584,16 +6607,23 @@ enum ChartInfoPane {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 enum OptionsPane {
     Editor,
+    CustomSnaps,
     Noteskins,
     JudgementGraphics,
 }
 
 impl OptionsPane {
-    const ALL: [Self; 3] = [Self::Editor, Self::Noteskins, Self::JudgementGraphics];
+    const ALL: [Self; 4] = [
+        Self::Editor,
+        Self::CustomSnaps,
+        Self::Noteskins,
+        Self::JudgementGraphics,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             Self::Editor => "Editor",
+            Self::CustomSnaps => "Custom snaps",
             Self::Noteskins => "Noteskins",
             Self::JudgementGraphics => "Judgement Graphics",
         }
@@ -6906,7 +6936,9 @@ pub struct EditorApp {
     pub document: Option<SmDocument>,
     pub mode: EditorMode,
     pub cursor_sample: i64,
-    pub snap: Option<u16>,
+    pub snap: Option<ActiveSnap>,
+    /// Draft value for adding a custom snap in Options.
+    custom_snap_draft: f64,
     pub grid: Option<u16>,
     pub status_message: String,
     pub source_path: Option<PathBuf>,
@@ -7671,7 +7703,8 @@ impl EditorApp {
             document: None,
             mode: EditorMode::NoSong,
             cursor_sample: 0,
-            snap: Some(4),
+            snap: Some(ActiveSnap::Standard(4)),
+            custom_snap_draft: 20.0,
             grid: None,
             status_message,
             source_path: None,
@@ -7977,6 +8010,7 @@ impl EditorApp {
         preferences.opacity_stored = false;
         preferences.reverse_scroll_stored = false;
         app.editor_options = editor_options.sanitized();
+        app.reconcile_active_snap();
         app.wave_filter_confirmed = preferences.wave_filter_confirmed;
         if app.wave_filter_confirmed {
             app.wave_filter = app.editor_options.wave_filter.clone();
@@ -9026,6 +9060,10 @@ impl EditorApp {
         let incoming: serde_json::Value = serde_json::from_str(text).ok()?;
         let mut base = serde_json::to_value(AppearanceColors::default()).ok()?;
         let has_program = incoming.get("program").is_some();
+        let incoming_missing_custom_snap = incoming
+            .get("program")
+            .and_then(|program| program.get("custom_snap"))
+            .is_none();
         let version = incoming
             .get("Version")
             .and_then(serde_json::Value::as_u64)
@@ -9050,6 +9088,8 @@ impl EditorApp {
             } else {
                 ProgramAppearance::light()
             };
+        } else if incoming_missing_custom_snap {
+            colors.program.custom_snap = colors.program.snaps[9];
         }
         Some(AppearanceFile {
             version,
@@ -11720,13 +11760,8 @@ impl EditorApp {
     fn cursor_xmod_row(&self) -> Option<i64> {
         let mut hold = None;
         let track = self.row_clock(self.timing_chart_index(), &mut hold)?;
-        let step = self.snap_step_rows();
         let position = track.position_at_sample(self.cursor_sample);
-        Some(
-            self.editor_options
-                .placement_snap_mode
-                .snap_row(position, step),
-        )
+        Some(self.editor_snap_row(position))
     }
 
     fn convert_selection_region_to_delay(&mut self) {
@@ -14761,9 +14796,15 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             {
                                 self.snap = None;
                             }
-                            for snap in [4, 8, 12, 16, 24, 32, 48, 64, 96, 192] {
-                                let label = egui::RichText::new(Self::snap_name(snap))
-                                    .color(self.snap_status_text_color(snap));
+                            let entries: Vec<SnapListEntry> = self
+                                .editor_options
+                                .snap_list
+                                .visible_entries()
+                                .collect();
+                            for entry in entries {
+                                let snap = entry.active();
+                                let label = egui::RichText::new(entry_label(entry))
+                                    .color(self.active_snap_status_text_color(snap));
                                 if ui
                                     .selectable_label(self.snap == Some(snap), label)
                                     .clicked()
@@ -17009,7 +17050,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             );
         }
         if let Some(snap) = self.snap {
-            let color = self.snap_fill_color(snap);
+            let color = self.active_snap_fill_color(snap);
             let program = &self.appearance().program;
             let left = guide_rect.left() - 12.0;
             let right = guide_rect.right() + 12.0;
@@ -19787,12 +19828,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             );
             return;
         }
-        let step = self.snap_step_rows();
         let position = track.position_at_sample(self.cursor_sample);
-        let anchor_row =
-            self.editor_options
-                .placement_snap_mode
-                .snap_row(position, step);
+        let anchor_row = self.editor_snap_row(position);
         let floor = track.first_beat_position().unwrap_or(CHART_MIN_ROW);
         let ceiling = track.last_beat_position().unwrap_or(i64::MAX);
         if !chart_row_allows_placement(anchor_row, floor) {
@@ -23297,7 +23334,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
 
     fn pause_dialog_snap_label(&self) -> String {
         self.snap
-            .map(Self::snap_hud_name)
+            .map(|snap| active_hud_label(&self.editor_options.snap_list, snap))
             .unwrap_or_else(|| "snap".to_owned())
     }
 
@@ -23385,9 +23422,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let track = self.row_clock(self.timing_chart_index(), &mut hold)?;
         let sample = Self::sample_at_view_y(rect, y, view_start, span, self.reverse_scroll);
         let row = track.position_at_sample(sample).round() as i64;
-        let step = self.snap_step_rows().max(1);
         Some(if self.snap.is_some() {
-            Self::pause_snapped_row(row as f64, step)
+            self.editor_snap_row(row as f64)
         } else {
             row
         })
@@ -24670,7 +24706,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.use_program_button_text(ui);
             ui.set_min_width(380.0);
             let snap_label = self.pause_dialog_snap_label();
-            let snap_beats = self.snap_step_rows().max(1) as f64 / ROWS_PER_BEAT as f64;
+            let snap_beats = self
+                .active_snap_value()
+                .map(snap_length_beats)
+                .unwrap_or(1.0 / ROWS_PER_BEAT as f64);
             let shift = ui.input(|input| input.modifiers.shift);
             let beat_row = (dialog.start_beat * ROWS_PER_BEAT as f64).round() as i64;
             let ms_beats = self.xmod_ms_in_beats(beat_row, 100.0);
@@ -25361,7 +25400,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let anchor = dialog.anchor;
         let program = self.editor_options.appearance.program.clone();
         let snap_label = self.pause_dialog_snap_label();
-        let snap_beats = self.snap_step_rows().max(1) as f64 / ROWS_PER_BEAT as f64;
+        let snap_beats = self
+            .active_snap_value()
+            .map(snap_length_beats)
+            .unwrap_or(1.0 / ROWS_PER_BEAT as f64);
         let shift = ctx.input(|input| input.modifiers.shift);
         let screen = ctx.screen_rect().size();
         const FIELD_H: f32 = 28.0;
@@ -26849,13 +26891,19 @@ self.document.is_some(), egui::Button::new("Properties…"))
         start: i64,
         span: i64,
         y: f32,
-        step_rows: i64,
+        snap_value: Option<f64>,
         reverse_scroll: bool,
         snap_mode: PlacementSnapMode,
     ) -> i64 {
         let sample = Self::sample_at_view_y(rect, y, start, span, reverse_scroll);
         let position = track.position_at_sample(sample);
-        snap_mode.snap_row(position, step_rows)
+        match snap_value {
+            Some(value) => match snap_mode {
+                PlacementSnapMode::SnapFloor => snap_row_floor(position, value),
+                PlacementSnapMode::NearestSnap => snap_row_nearest(position, value),
+            },
+            None => snap_mode.snap_row(position, 1),
+        }
     }
 
     fn clamp_hold_tail_end(
@@ -27361,7 +27409,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         origin: Pos2,
         current: Pos2,
         lane_width: f32,
-        snap: Option<u16>,
+        snap_enabled: bool,
         origin_row: i64,
         current_row: i64,
     ) -> (i32, i64) {
@@ -27373,7 +27421,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         } else {
             0
         };
-        let row_delta = if snap.is_some() {
+        let row_delta = if snap_enabled {
             current_row - origin_row
         } else {
             0
@@ -27534,7 +27582,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let applied_row_delta = drag.applied_row_delta;
         let snap = self.snap;
         let reverse_scroll = self.reverse_scroll;
-        let step = Self::snap_step_rows_for(snap);
+        let snap_value = self.active_snap_value();
         let snap_mode = self.editor_options.placement_snap_mode;
         let (floor, ceiling, origin_row, current_row) = {
             let Some(track) = &self.sync_track else {
@@ -27548,7 +27596,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 start,
                 span,
                 origin.y,
-                step,
+                snap_value,
                 reverse_scroll,
                 snap_mode,
             );
@@ -27558,14 +27606,14 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 start,
                 span,
                 pointer.y,
-                step,
+                snap_value,
                 reverse_scroll,
                 snap_mode,
             );
             (floor, ceiling, origin_row, current_row)
         };
         let (lane_delta, row_delta) =
-            Self::note_drag_deltas(origin, pointer, lane_width, snap, origin_row, current_row);
+            Self::note_drag_deltas(origin, pointer, lane_width, snap.is_some(), origin_row, current_row);
         let outcome = {
             let Some(chart) = self
                 .document
@@ -35805,7 +35853,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.open_panes[self.active_pane].selected_notes.clear();
             self.apply_active_pane_state();
             self.collapse_open_panes_to_active();
-            self.snap = Some(4);
+            self.snap = self.editor_options.snap_list.default_chart_snap();
             self.place_receptors_on_first_beat_once();
             self.status_message = format!("Chart: {}", self.pane_title(PaneKind::Chart(index)));
             return;
@@ -35856,7 +35904,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         {
             self.activate_pane(existing);
             self.collapse_open_panes_to_active();
-            self.snap = Some(4);
+            self.snap = self.editor_options.snap_list.default_chart_snap();
             self.status_message = format!("Chart: {}", self.pane_title(PaneKind::Chart(index)));
             return;
         }
@@ -35869,12 +35917,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 self.pending_first_level_width = true;
             }
             self.apply_active_pane_state();
-            self.snap = Some(4);
+            self.snap = self.editor_options.snap_list.default_chart_snap();
             self.status_message = format!("Chart: {}", self.pane_title(PaneKind::Chart(index)));
             return;
         }
         self.open_or_focus_pane(PaneKind::Chart(index));
-        self.snap = Some(4);
+        self.snap = self.editor_options.snap_list.default_chart_snap();
         self.status_message = format!("Chart: {}", self.pane_title(PaneKind::Chart(index)));
     }
 
@@ -39301,6 +39349,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         self.options_pane = pane;
         if restore_defaults {
             self.editor_options = EditorOptions::default();
+            self.reconcile_active_snap();
             self.wave_filter = WaveFilterSettings::default();
             self.wave_filter_confirmed = false;
             self.rebuild_filtered_waveform();
@@ -40476,6 +40525,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     self.editor_options.snow_effect =
                         self.editor_options.ambient_effect == crate::ambient::AmbientEffect::Snow;
                 }
+                OptionsPane::CustomSnaps => {
+                    self.draw_custom_snaps_options(ui);
+                }
                 OptionsPane::Noteskins => {
                     Self::appearance_window_label(ui, "Choose a noteskin for each game mode.");
                     ui.add_space(4.0);
@@ -40697,6 +40749,77 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 OptionsPane::JudgementGraphics => {
                     self.draw_judgement_graphics_options(ui);
                 }
+        }
+    }
+
+    fn draw_custom_snaps_options(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            "Custom snaps land on the closest 192nds. StepMania and Etterna cannot store other snaps.",
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label("New snap");
+            ui.add(
+                egui::DragValue::new(&mut self.custom_snap_draft)
+                    .range(1.0..=192.0)
+                    .speed(0.1)
+                    .max_decimals(3),
+            );
+            if ui.button("Add").clicked() {
+                if self
+                    .editor_options
+                    .snap_list
+                    .add_custom(self.custom_snap_draft)
+                    .is_some()
+                {
+                    self.persist_editor_options_if_changed();
+                }
+            }
+        });
+        ui.add_space(8.0);
+        let mut changed = false;
+        let mut move_up = None;
+        let mut move_down = None;
+        let mut delete = None;
+        let count = self.editor_options.snap_list.entries.len();
+        for index in 0..count {
+            let entry = self.editor_options.snap_list.entries[index];
+            ui.horizontal(|ui| {
+                let mut shown = !entry.hidden();
+                if ui.checkbox(&mut shown, "").changed() {
+                    self.editor_options.snap_list.entries[index].set_hidden(!shown);
+                    changed = true;
+                }
+                ui.label(entry_label(entry));
+                if ui.add_enabled(index > 0, egui::Button::new("Up")).clicked() {
+                    move_up = Some(index);
+                }
+                if ui
+                    .add_enabled(index + 1 < count, egui::Button::new("Down"))
+                    .clicked()
+                {
+                    move_down = Some(index);
+                }
+                if let SnapListEntry::Custom { id, .. } = entry {
+                    if ui.button("Delete").clicked() {
+                        delete = Some(id);
+                    }
+                }
+            });
+        }
+        if let Some(index) = move_up {
+            changed |= self.editor_options.snap_list.move_entry(index, -1);
+        }
+        if let Some(index) = move_down {
+            changed |= self.editor_options.snap_list.move_entry(index, 1);
+        }
+        if let Some(id) = delete {
+            changed |= self.editor_options.snap_list.remove_custom(id);
+        }
+        if changed {
+            self.editor_options.snap_list = self.editor_options.snap_list.clone().sanitized();
+            self.reconcile_active_snap();
+            self.persist_editor_options_if_changed();
         }
     }
 
@@ -42579,6 +42702,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     );
                     ui.add_space(6.0);
                 }
+                Self::appearance_rgba_row(ui, "Custom snap fill", &mut program.custom_snap.fill);
+                Self::appearance_rgba_row(ui, "Status text", &mut program.custom_snap.status_text);
                 ui.add_space(12.0);
                 Self::appearance_subtitle(ui, "Home");
                 Self::program_text_controls(ui, "Subtitle", &mut program.home_subtitle);
@@ -44186,10 +44311,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             paint(
                                 ui,
                                 Self::with_layer_alpha(
-                                    self.snap_status_text_color(snap),
+                                    self.active_snap_status_text_color(snap),
                                     self.layer_opacity.status,
                                 ),
-                                Self::snap_name(snap),
+                                active_label(&self.editor_options.snap_list, snap),
                             );
                         }
                         None => {
@@ -44330,33 +44455,83 @@ self.document.is_some(), egui::Button::new("Properties…"))
     }
 
     fn cycle_snap(&mut self, direction: isize) {
-        const SNAPS: [Option<u16>; 11] = [
-            None,
-            Some(4),
-            Some(8),
-            Some(12),
-            Some(16),
-            Some(24),
-            Some(32),
-            Some(48),
-            Some(64),
-            Some(96),
-            Some(192),
-        ];
-        let current = SNAPS
+        let mut snaps: Vec<Option<ActiveSnap>> = vec![None];
+        snaps.extend(
+            self.editor_options
+                .snap_list
+                .visible_entries()
+                .map(|entry| Some(entry.active())),
+        );
+        let current = snaps
             .iter()
             .position(|snap| *snap == self.snap)
             .unwrap_or(0);
-        let next = (current as isize + direction).rem_euclid(SNAPS.len() as isize) as usize;
-        self.snap = SNAPS[next];
+        let next = (current as isize + direction).rem_euclid(snaps.len() as isize) as usize;
+        self.snap = snaps[next];
         self.notify(match self.snap {
-            Some(snap) => format!("Snap: {}", Self::snap_hud_name(snap)),
+            Some(snap) => format!(
+                "Snap: {}",
+                active_hud_label(&self.editor_options.snap_list, snap)
+            ),
             None => "Snap: None".to_owned(),
         });
     }
 
+    fn active_snap_value(&self) -> Option<f64> {
+        let snap = self.snap?;
+        self.editor_options.snap_list.value_for(snap).or(match snap {
+            ActiveSnap::Standard(value) => Some(f64::from(value)),
+            ActiveSnap::Custom(_) => None,
+        })
+    }
+
+    fn editor_snap_row(&self, position: f64) -> i64 {
+        let Some(value) = self.active_snap_value() else {
+            return self
+                .editor_options
+                .placement_snap_mode
+                .snap_row(position, 1);
+        };
+        match self.editor_options.placement_snap_mode {
+            PlacementSnapMode::SnapFloor => snap_row_floor(position, value),
+            PlacementSnapMode::NearestSnap => snap_row_nearest(position, value),
+        }
+    }
+
     fn snap_step_rows(&self) -> i64 {
-        Self::snap_step_rows_for(self.snap)
+        self.active_snap_value()
+            .map(min_snap_step)
+            .unwrap_or(1)
+    }
+
+    fn requantize_snap(&self) -> Option<u16> {
+        match self.snap? {
+            ActiveSnap::Standard(snap) => Some(snap),
+            ActiveSnap::Custom(_) => {
+                let value = self.active_snap_value()?;
+                let rounded = value.round() as u16;
+                (NOTE_SNAP_VALUES.contains(&rounded) && (value - f64::from(rounded)).abs() < 1e-9)
+                    .then_some(rounded)
+            }
+        }
+    }
+
+    fn active_snap_fill_color(&self, snap: ActiveSnap) -> Color32 {
+        match snap {
+            ActiveSnap::Standard(value) => self.snap_fill_color(value),
+            ActiveSnap::Custom(_) => Self::rgba(self.appearance().program.custom_snap.fill),
+        }
+    }
+
+    fn active_snap_status_text_color(&self, snap: ActiveSnap) -> Color32 {
+        match snap {
+            ActiveSnap::Standard(value) => self.snap_status_text_color(value),
+            ActiveSnap::Custom(_) => Self::rgba(self.appearance().program.custom_snap.status_text),
+        }
+    }
+
+    fn reconcile_active_snap(&mut self) {
+        self.snap = self.editor_options.snap_list.fallback_snap(self.snap);
     }
 
     fn snap_step_rows_for(snap: Option<u16>) -> i64 {
@@ -44388,18 +44563,18 @@ self.document.is_some(), egui::Button::new("Properties…"))
     fn page_sample(
         track: &SyncTrack,
         cursor_sample: i64,
-        snap: Option<u16>,
+        snap: Option<ActiveSnap>,
+        snap_value: Option<f64>,
         shifted: bool,
         direction: i64,
         floor: Option<f64>,
         ceiling: Option<f64>,
     ) -> i64 {
-        let rows = Self::page_scroll_rows(snap, shifted) as f64;
-        if snap.is_some() {
-            let step = Self::snap_step_rows_for(snap) as f64;
+        let rows = Self::page_scroll_rows(snap.map(|_| 4), shifted) as f64;
+        if let Some(value) = snap_value {
             let position = track.position_at_sample(cursor_sample);
-            let target =
-                Self::musical_seek_position(position, step, direction, rows, floor, ceiling);
+            let snapped = snap_row_nearest(position, value) as f64;
+            let target = Self::clamp_seek_position(snapped + direction as f64 * rows, floor, ceiling);
             Self::sample_that_advances(
                 track,
                 cursor_sample,
@@ -44427,6 +44602,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             track,
             self.cursor_sample,
             self.snap,
+            self.active_snap_value(),
             shifted,
             direction,
             floor,
@@ -44515,7 +44691,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.move_cursor_by_pixels(direction, 8);
             return;
         }
-        let step = self.snap_step_rows() as f64;
+        let Some(value) = self.active_snap_value() else {
+            self.move_cursor_by_pixels(direction, 8);
+            return;
+        };
         let floor = self.chart_seek_floor();
         let ceiling = self.chart_seek_ceiling();
         let mut hold = None;
@@ -44523,7 +44702,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
             return;
         };
         let position = track.position_at_sample(self.cursor_sample);
-        let target = Self::musical_seek_position(position, step, direction, step, floor, ceiling);
+        let steps = direction.abs();
+        let sign = direction.signum();
+        let target = Self::clamp_seek_position(
+            advance_snap_row(position, value, sign, steps) as f64,
+            floor,
+            ceiling,
+        );
         let sample = Self::sample_that_advances(
             track,
             self.cursor_sample,
@@ -45370,12 +45555,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
     fn snapped_row_at_sample(&self, sample: i64) -> Option<(i64, i64)> {
         let mut hold = None;
         let track = self.row_clock(self.timing_chart_index(), &mut hold)?;
-        let step = self.snap_step_rows();
         let position = track.position_at_sample(sample);
-        let row = self
-            .editor_options
-            .placement_snap_mode
-            .snap_row(position, step);
+        let row = self.editor_snap_row(position);
         let floor = Self::earliest_note_row(Some(track));
         let ceiling = track.last_beat_position().unwrap_or(i64::MAX);
         if !chart_row_allows_placement(row, floor) || row > ceiling {
@@ -45621,7 +45802,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             start,
             span,
             y,
-            step,
+            self.active_snap_value(),
             self.reverse_scroll,
             self.editor_options.placement_snap_mode,
         )
@@ -47405,12 +47586,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 let Some(track) = self.row_clock(self.timing_chart_index(), &mut hold) else {
                     return;
                 };
-                let step = self.snap_step_rows();
                 let position = track.position_at_sample(self.cursor_sample);
-                let anchor_row = self
-                    .editor_options
-                    .placement_snap_mode
-                    .snap_row(position, step);
+                let anchor_row = self.editor_snap_row(position);
                 let timing_count = self.timing_clipboard.len();
                 let before = self.begin_song_edit();
                 self.paste_timing_clipboard(anchor_row, overwrite, None);
@@ -47443,12 +47620,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let Some(track) = self.row_clock(Some(chart_index), &mut hold) else {
             return;
         };
-        let step = self.snap_step_rows();
         let position = track.position_at_sample(self.cursor_sample);
-        let anchor_row = self
-            .editor_options
-            .placement_snap_mode
-            .snap_row(position, step);
+        let anchor_row = self.editor_snap_row(position);
         let floor = track.first_beat_position().unwrap_or(CHART_MIN_ROW);
         let ceiling = track.last_beat_position().unwrap_or(i64::MAX);
         if !chart_row_allows_placement(anchor_row, floor) {
@@ -49067,8 +49240,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let EditorMode::Chart(chart_index) = self.mode else {
             return;
         };
-        let Some(snap) = self.snap else {
-            self.notify("Set a snap before requantizing.");
+        let Some(snap) = self.requantize_snap() else {
+            self.notify(if self.snap.is_some() {
+                "Requantize uses a standard snap.".to_owned()
+            } else {
+                "Set a snap before requantizing.".to_owned()
+            });
             return;
         };
         if self.selected_notes.is_empty() {
@@ -49161,8 +49338,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let EditorMode::Chart(chart_index) = self.mode else {
             return;
         };
-        let Some(snap) = self.snap else {
-            self.notify("Set a snap before requantizing.");
+        let Some(snap) = self.requantize_snap() else {
+            self.notify(if self.snap.is_some() {
+                "Requantize uses a standard snap.".to_owned()
+            } else {
+                "Set a snap before requantizing.".to_owned()
+            });
             return;
         };
         if self.selected_notes.is_empty() {
@@ -53764,8 +53945,8 @@ fn split_or_song_labels(
 #[cfg(test)]
 mod tests {
     use super::{
-        AppearanceSection, ChartInfoCacheKey, ChartNoteStats, EditorApp, EditorOptions, Event,
-        MouseWheelUnit, NoteConvert, ViewPreferences,
+        ActiveSnap, AppearanceSection, ChartInfoCacheKey, ChartNoteStats, EditorApp, EditorOptions,
+        Event, MouseWheelUnit, NoteConvert, ViewPreferences,
     };
     use crate::etterna_noteskin::NoteskinSelection;
     use crate::model::{Chart, Difficulty, Note, NoteKind, CHART_MIN_ROW, ROWS_PER_BEAT};
@@ -55733,7 +55914,16 @@ mod tests {
             bpm: 120.0,
         }];
         let mut track = SyncTrack::from_song(&song, rate as u32, rate * 60);
-        let before = EditorApp::page_sample(&track, 0, Some(16), false, 1, None, None);
+        let before = EditorApp::page_sample(
+            &track,
+            0,
+            Some(ActiveSnap::Standard(16)),
+            Some(16.0),
+            false,
+            1,
+            None,
+            None,
+        );
 
         for marker in &mut track.markers {
             if marker.position_48 > 0
@@ -55747,7 +55937,16 @@ mod tests {
             !track.delete_selected().is_empty(),
             "the beats under the cursor were selected"
         );
-        let after = EditorApp::page_sample(&track, 0, Some(16), false, 1, None, None);
+        let after = EditorApp::page_sample(
+            &track,
+            0,
+            Some(ActiveSnap::Standard(16)),
+            Some(16.0),
+            false,
+            1,
+            None,
+            None,
+        );
         assert_eq!(
             after,
             track.sample_at_position((ROWS_PER_BEAT * 4) as f64),
@@ -55773,8 +55972,26 @@ mod tests {
         let mut chart_song = Song::default();
         chart_song.bpms = vec![BpmSegment { row: 0, bpm: 96.0 }];
         let chart_clock = SyncTrack::from_song(&chart_song, rate as u32, rate * 30);
-        let on_chart = EditorApp::page_sample(&chart_clock, 0, Some(16), false, 1, None, None);
-        let on_song = EditorApp::page_sample(&song_clock, 0, Some(16), false, 1, None, None);
+        let on_chart = EditorApp::page_sample(
+            &chart_clock,
+            0,
+            Some(ActiveSnap::Standard(16)),
+            Some(16.0),
+            false,
+            1,
+            None,
+            None,
+        );
+        let on_song = EditorApp::page_sample(
+            &song_clock,
+            0,
+            Some(ActiveSnap::Standard(16)),
+            Some(16.0),
+            false,
+            1,
+            None,
+            None,
+        );
         assert_eq!(on_chart, rate * 5 / 2, "one measure at 96 BPM is 2.5s");
         assert_eq!(
             on_song, rate / 2,
@@ -57888,19 +58105,19 @@ mod tests {
     fn note_drag_deltas_follow_the_pointer_and_the_selected_snap() {
         let origin = Pos2::new(10.0, 40.0);
         assert_eq!(
-            EditorApp::note_drag_deltas(origin, Pos2::new(12.0, 42.0), 40.0, Some(16), 0, 12),
+            EditorApp::note_drag_deltas(origin, Pos2::new(12.0, 42.0), 40.0, true, 0, 12),
             (0, 0)
         );
         assert_eq!(
-            EditorApp::note_drag_deltas(origin, Pos2::new(50.0, 40.0), 40.0, None, 0, 24),
+            EditorApp::note_drag_deltas(origin, Pos2::new(50.0, 40.0), 40.0, false, 0, 24),
             (1, 0)
         );
         assert_eq!(
-            EditorApp::note_drag_deltas(origin, Pos2::new(10.0, 80.0), 40.0, Some(16), 0, 12),
+            EditorApp::note_drag_deltas(origin, Pos2::new(10.0, 80.0), 40.0, true, 0, 12),
             (0, 12)
         );
         assert_eq!(
-            EditorApp::note_drag_deltas(origin, Pos2::new(-30.0, 40.0), 40.0, Some(4), 48, 48),
+            EditorApp::note_drag_deltas(origin, Pos2::new(-30.0, 40.0), 40.0, true, 48, 48),
             (-1, 0)
         );
         let alone = BTreeSet::from([(0, 1)]);
@@ -62986,6 +63203,56 @@ mod tests {
     }
 
     #[test]
+    fn custom_snaps_round_trip_through_preferences_json() {
+        let mut options = EditorOptions::default();
+        options.snap_list.add_custom(20.5);
+        options.snap_list.entries[0].set_hidden(true);
+        options.snap_list.move_entry(10, -1);
+        let preferences = super::Preferences::from_options(&options);
+        let json = serde_json::to_string(&preferences).unwrap();
+        let parsed = EditorApp::parse_preferences(&json).unwrap();
+        assert!(parsed.snap_list.entries.iter().any(|entry| matches!(
+            entry,
+            super::SnapListEntry::Custom {
+                value: 20.5,
+                hidden: false,
+                ..
+            }
+        )));
+        assert!(parsed.snap_list.entries.iter().any(|entry| matches!(
+            entry,
+            super::SnapListEntry::Standard {
+                snap: 4,
+                hidden: true
+            }
+        )));
+        let missing = EditorApp::parse_preferences("{}").unwrap();
+        assert_eq!(missing.snap_list, super::SnapListSettings::default());
+    }
+
+    #[test]
+    fn themes_default_custom_snap_colors_from_192nds() {
+        for program in [
+            super::ProgramAppearance::dark(),
+            super::ProgramAppearance::light(),
+            super::ProgramAppearance::pink(),
+            super::ProgramAppearance::dark_pink(),
+            super::ProgramAppearance::sepia(),
+            super::ProgramAppearance::midnight(),
+            super::ProgramAppearance::mcdonalds(),
+            super::ProgramAppearance::monokai(),
+        ] {
+            assert_eq!(program.custom_snap, program.snaps[9]);
+        }
+        let parsed = EditorApp::parse_appearance(
+            r#"{"program":{"snaps":[{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[1,2,3,255],"status_text":[4,5,6,255]},{"fill":[9,8,7,255],"status_text":[6,5,4,255]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.colors.program.custom_snap.fill, [9, 8, 7, 255]);
+        assert_eq!(parsed.colors.program.custom_snap.status_text, [6, 5, 4, 255]);
+    }
+
+    #[test]
     fn color_presets_keep_waveform_drawing_settings() {
         let mut colors = super::AppearanceColors::default();
         colors.waveform_shape = super::WaveformShape::Signed;
@@ -63996,7 +64263,7 @@ mod tests {
             .collect();
         assert_eq!(
             option_labels,
-            ["Editor", "Noteskins", "Judgement Graphics"]
+            ["Editor", "Custom snaps", "Noteskins", "Judgement Graphics"]
         );
 
         let mut seen = BTreeSet::new();
