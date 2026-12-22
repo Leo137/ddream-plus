@@ -187,6 +187,7 @@ fn run_pages(screen: egui::Vec2) -> Vec<(String, egui::Rect, Vec<egui::Rect>)> {
     let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
     app.show_style_wizard = false;
     app.style_wizard_completed = true;
+    app.editor_options.snap_list = SnapListSettings::default();
     let mut frame = eframe::Frame::_new_kittest();
     let shots = std::env::var_os("DDREAM_SETTINGS_SHOTS").map(std::path::PathBuf::from);
     let mut textures = HashMap::new();

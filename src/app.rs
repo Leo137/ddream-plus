@@ -41879,6 +41879,33 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
     }
 
+    fn custom_snap_drag_handle(ui: &mut egui::Ui, height: f32) -> egui::Response {
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(18.0, height), egui::Sense::click_and_drag());
+        if ui.is_rect_visible(rect) {
+            if response.hovered() || response.dragged() {
+                ui.painter().rect_filled(
+                    rect.shrink2(egui::vec2(1.0, 2.0)),
+                    3.0,
+                    ui.visuals().widgets.hovered.bg_fill,
+                );
+            }
+            let color = if response.hovered() || response.dragged() {
+                Self::appearance_window_text_color(ui)
+            } else {
+                Self::appearance_window_text_color(ui).gamma_multiply(0.72)
+            };
+            let center = rect.center();
+            for dx in [-3.2, 3.2] {
+                for dy in [-5.2, 0.0, 5.2] {
+                    ui.painter()
+                        .circle_filled(egui::pos2(center.x + dx, center.y + dy), 1.55, color);
+                }
+            }
+        }
+        response.on_hover_text("Drag to change the order.")
+    }
+
     fn custom_snap_row_label(
         ui: &mut egui::Ui,
         name: &str,
@@ -41983,72 +42010,66 @@ self.document.is_some(), egui::Button::new("Properties…"))
             });
 
         Self::options_section_heading(ui, "Snap list", false);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(
+                    "Drag the handle to reorder. Left and Right follow this list.",
+                )
+                .size(13.0)
+                .color(Self::appearance_window_text_color(ui)),
+            )
+            .wrap(),
+        );
+        ui.add_space(6.0);
         let mut changed = false;
         let mut move_up = None;
         let mut move_down = None;
         let mut delete = None;
         let mut reorder = None;
         let count = self.editor_options.snap_list.entries.len();
-        let font = ui
-            .style()
-            .text_styles
-            .get(&egui::TextStyle::Body)
-            .cloned()
-            .unwrap_or_else(|| egui::FontId::proportional(14.0));
-        let name_width = self
-            .editor_options
-            .snap_list
-            .entries
-            .iter()
-            .map(|entry| {
-                ui.ctx().fonts(|fonts| {
-                    fonts
-                        .layout_no_wrap(
-                            entry_label(*entry),
-                            font.clone(),
-                            egui::Color32::PLACEHOLDER,
-                        )
-                        .size()
-                        .x
-                })
-            })
-            .fold(88.0, f32::max)
-            + 8.0;
         let row_height = OPTIONS_CONTROL_SIZE[1].max(ui.spacing().interact_size.y);
         const CHECK_WIDTH: f32 = 28.0;
-        const MOVE_BUTTON: [f32; 2] = [52.0, 22.0];
-        const DELETE_BUTTON: [f32; 2] = [64.0, 22.0];
+        const MOVE_BUTTON: [f32; 2] = [48.0, 22.0];
+        const DELETE_BUTTON: [f32; 2] = [60.0, 22.0];
         let move_size = [MOVE_BUTTON[0], row_height];
         let delete_size = [DELETE_BUTTON[0], row_height];
-        let header_color = Self::appearance_window_text_color(ui);
+        let program = self.editor_options.appearance.program.clone();
+        let row_fill = Self::rgba(program.field_background);
+        let row_stroke = Self::rgba(program.pane_separator);
+        let drop_stroke = Self::rgba(program.sidebar_active_border);
+        let hover_fill = row_fill.gamma_multiply(1.18);
+        let hover_id = ui.id().with("custom_snap_row_hover");
+        let hovered_row = ui.ctx().data(|data| data.get_temp::<usize>(hover_id));
+        let mut next_hover = None;
+        let dragging_from =
+            egui::DragAndDrop::payload::<CustomSnapRowDrag>(ui.ctx()).map(|payload| payload.0);
         ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                ui.allocate_exact_size(
-                    egui::vec2(CHECK_WIDTH, row_height),
-                    egui::Sense::hover(),
-                );
-                ui.add_sized(
-                    [name_width, row_height],
-                    egui::Label::new(
-                        egui::RichText::new("Snap").size(12.0).color(header_color),
-                    ),
-                );
-                ui.add_sized(
-                    move_size,
-                    egui::Label::new(
-                        egui::RichText::new("Order").size(12.0).color(header_color),
-                    ),
-                );
-            });
+            ui.spacing_mut().item_spacing.y = 3.0;
             for index in 0..count {
                 let entry = self.editor_options.snap_list.entries[index];
                 let drag_id = ui.id().with(("custom_snap_row", index));
-                let (_, dropped) =
-                    ui.dnd_drop_zone::<CustomSnapRowDrag, _>(egui::Frame::NONE, |ui| {
+                let source_row = dragging_from == Some(index);
+                let hovered = hovered_row == Some(index) && dragging_from.is_none();
+                let row_frame = egui::Frame::new()
+                    .fill(if source_row {
+                        row_fill.gamma_multiply(0.55)
+                    } else if hovered {
+                        hover_fill
+                    } else {
+                        row_fill
+                    })
+                    .stroke(egui::Stroke::new(1.0, row_stroke))
+                    .inner_margin(egui::Margin::symmetric(8, 3))
+                    .corner_radius(4.0);
+                let (inner, dropped) =
+                    ui.dnd_drop_zone::<CustomSnapRowDrag, _>(row_frame, |ui| {
+                        ui.set_min_width(ui.available_width().max(1.0));
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
+                            let handle = Self::custom_snap_drag_handle(ui, row_height);
+                            Self::custom_snap_row_drag_payload(
+                                ui, drag_id, index, &handle,
+                            );
                             let mut shown = !entry.hidden();
                             ui.allocate_ui_with_layout(
                                 egui::vec2(CHECK_WIDTH, row_height),
@@ -42071,6 +42092,16 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             } else {
                                 ui.visuals().weak_text_color()
                             };
+                            let custom = entry.is_custom();
+                            let button_gap = 6.0;
+                            let trailing = move_size[0] * 2.0
+                                + button_gap * 2.0
+                                + if custom {
+                                    delete_size[0] + button_gap
+                                } else {
+                                    0.0
+                                };
+                            let name_width = (ui.available_width() - trailing).max(72.0);
                             let row_response = Self::custom_snap_row_label(
                                 ui,
                                 &entry_label(entry),
@@ -42083,55 +42114,84 @@ self.document.is_some(), egui::Button::new("Properties…"))
                                 index,
                                 &row_response,
                             );
-                            if row_response.hovered() && !ui.ctx().is_being_dragged(drag_id)
+                            if source_row {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                            } else if (handle.hovered() || row_response.hovered())
+                                && dragging_from.is_none()
                             {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                             }
-                            let up =
-                                Self::custom_snap_list_button(ui, index > 0, "Up", move_size)
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    let down = Self::custom_snap_list_button(
+                                        ui,
+                                        index + 1 < count,
+                                        "Down",
+                                        move_size,
+                                    )
+                                    .on_hover_text("Move this snap down.");
+                                    #[cfg(test)]
+                                    Self::note_custom_snap_button_x(
+                                        ui.ctx(),
+                                        1,
+                                        down.rect.left(),
+                                    );
+                                    if down.clicked() {
+                                        move_down = Some(index);
+                                    }
+                                    let up = Self::custom_snap_list_button(
+                                        ui,
+                                        index > 0,
+                                        "Up",
+                                        move_size,
+                                    )
                                     .on_hover_text("Move this snap up.");
-                            #[cfg(test)]
-                            Self::note_custom_snap_button_x(ui.ctx(), 0, up.rect.left());
-                            if up.clicked() {
-                                move_up = Some(index);
-                            }
-                            let down = Self::custom_snap_list_button(
-                                ui,
-                                index + 1 < count,
-                                "Down",
-                                move_size,
-                            )
-                            .on_hover_text("Move this snap down.");
-                            #[cfg(test)]
-                            Self::note_custom_snap_button_x(ui.ctx(), 1, down.rect.left());
-                            if down.clicked() {
-                                move_down = Some(index);
-                            }
-                            if let SnapListEntry::Custom { id, .. } = entry {
-                                let remove = Self::custom_snap_list_button(
-                                    ui,
-                                    true,
-                                    "Delete",
-                                    delete_size,
-                                )
-                                .on_hover_text("Remove this custom snap.");
-                                #[cfg(test)]
-                                Self::note_custom_snap_button_x(
-                                    ui.ctx(),
-                                    2,
-                                    remove.rect.left(),
-                                );
-                                if remove.clicked() {
-                                    delete = Some(id);
-                                }
-                            } else {
-                                ui.allocate_exact_size(
-                                    egui::vec2(delete_size[0], row_height),
-                                    egui::Sense::hover(),
-                                );
-                            }
+                                    #[cfg(test)]
+                                    Self::note_custom_snap_button_x(
+                                        ui.ctx(),
+                                        0,
+                                        up.rect.left(),
+                                    );
+                                    if up.clicked() {
+                                        move_up = Some(index);
+                                    }
+                                    if let SnapListEntry::Custom { id, .. } = entry {
+                                        let remove = Self::custom_snap_list_button(
+                                            ui,
+                                            true,
+                                            "Delete",
+                                            delete_size,
+                                        )
+                                        .on_hover_text("Remove this custom snap.");
+                                        #[cfg(test)]
+                                        Self::note_custom_snap_button_x(
+                                            ui.ctx(),
+                                            2,
+                                            remove.rect.left(),
+                                        );
+                                        if remove.clicked() {
+                                            delete = Some(id);
+                                        }
+                                    }
+                                },
+                            );
                         });
                     });
+                if inner.response.hovered() {
+                    next_hover = Some(index);
+                }
+                if dragging_from.is_some_and(|from| from != index)
+                    && inner.response.contains_pointer()
+                {
+                    ui.painter().rect_stroke(
+                        inner.response.rect,
+                        4.0,
+                        egui::Stroke::new(1.5, drop_stroke),
+                        egui::StrokeKind::Inside,
+                    );
+                }
                 if let Some(from) = dropped.map(|payload| payload.0) {
                     if from != index {
                         reorder = Some((from, index));
@@ -42139,6 +42199,26 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 }
             }
         });
+        ui.ctx().data_mut(|data| {
+            if let Some(index) = next_hover {
+                data.insert_temp(hover_id, index);
+            } else {
+                data.remove::<usize>(hover_id);
+            }
+        });
+        if let (Some(from), Some(pointer)) = (dragging_from, ui.ctx().pointer_interact_pos()) {
+            if let Some(entry) = self.editor_options.snap_list.entries.get(from).copied() {
+                egui::Area::new(egui::Id::new("custom_snap_drag_preview"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(pointer + egui::vec2(14.0, 12.0))
+                    .interactable(false)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.label(entry_label(entry));
+                        });
+                    });
+            }
+        }
         if let Some(index) = move_up {
             changed |= self.editor_options.snap_list.move_entry(index, -1);
         }
@@ -65023,10 +65103,15 @@ mod tests {
         let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
         app.show_options = true;
         app.options_pane = super::OptionsPane::CustomSnaps;
+        app.editor_options.snap_list = super::SnapListSettings::default();
         app.editor_options
             .snap_list
             .add_custom(20.5)
             .expect("custom snap");
+        app.editor_options
+            .snap_list
+            .add_custom(7.0)
+            .expect("second custom snap");
         let mut raw = eframe::egui::RawInput::default();
         raw.screen_rect = Some(eframe::egui::Rect::from_min_size(
             eframe::egui::Pos2::ZERO,
@@ -65071,7 +65156,7 @@ mod tests {
         );
         assert_eq!(up_xs.len(), app.editor_options.snap_list.entries.len());
         assert_eq!(down_xs.len(), up_xs.len());
-        assert_eq!(delete_xs.len(), 1);
+        assert_eq!(delete_xs.len(), 2);
         let aligned = |xs: &[f32]| {
             xs.windows(2)
                 .all(|pair| (pair[0] - pair[1]).abs() <= 0.5)
@@ -65080,6 +65165,10 @@ mod tests {
         assert!(
             aligned(&down_xs),
             "Down buttons are not aligned: {down_xs:?}"
+        );
+        assert!(
+            aligned(&delete_xs),
+            "Delete buttons are not aligned: {delete_xs:?}"
         );
     }
 
