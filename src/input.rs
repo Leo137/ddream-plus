@@ -274,7 +274,7 @@ impl Action {
             Self::PlaybackFaster => "Playback faster",
             Self::MusicSofter => "Music quieter",
             Self::MusicLouder => "Music louder",
-            Self::OpenWaveFilter => "Wave filter",
+            Self::OpenWaveFilter => "Waveform settings",
             Self::OpenOptions => "Options",
             Self::DefineRegion => "Region begin/end",
             Self::OpenLevelManager => "Level manager",

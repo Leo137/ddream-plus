@@ -1461,6 +1461,9 @@ struct EditorOptions {
     /// Playback speed of the background effect, as a percent of its normal pace.
     #[serde(default = "default_ambient_effect_speed")]
     ambient_effect_speed: u16,
+    /// Waveform filter. Stored in `preferences.json`.
+    #[serde(default)]
+    wave_filter: WaveFilterSettings,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2650,7 +2653,7 @@ struct ProgramAppearance {
         deserialize_with = "deserialize_rgb_or_rgba"
     )]
     button_disabled_border: [u8; 4],
-    /// Outline of grouped sections in Options, Wave Filter, and similar dialogs.
+    /// Outline of grouped sections in Options, Waveform settings, and similar dialogs.
     #[serde(
         default = "default_dialog_group_border",
         deserialize_with = "deserialize_rgb_or_rgba"
@@ -3822,6 +3825,7 @@ impl Default for EditorOptions {
             ambient_effect: crate::ambient::AmbientEffect::None,
             snow_opacity: default_snow_opacity(),
             ambient_effect_speed: default_ambient_effect_speed(),
+            wave_filter: WaveFilterSettings::default(),
         }
     }
 }
@@ -3970,6 +3974,18 @@ impl AppearanceColors {
     fn chart_preset_preserving_program(mut preset: Self, program: &ProgramAppearance) -> Self {
         preset.program.clone_from(program);
         preset
+    }
+
+    /// Color presets change the palette. Shape, brightness, and smoothing stay
+    /// with Waveform settings.
+    fn apply_chart_preset(current: &mut Self, preset: Self, program: ProgramAppearance) {
+        let shape = current.waveform_shape;
+        let luminance = current.waveform_luminance;
+        let antialiasing = current.waveform_antialiasing;
+        *current = Self::chart_preset_preserving_program(preset, &program);
+        current.waveform_shape = shape;
+        current.waveform_luminance = luminance;
+        current.waveform_antialiasing = antialiasing;
     }
 
     /// Palette inspired by Arrow Vortex's default theme: black editor,
@@ -4630,6 +4646,7 @@ impl EditorOptions {
             .preview_settings
             .note_size_level
             .clamp(1, max_note_size_level());
+        options.wave_filter = options.wave_filter.sanitized();
         options
     }
 }
@@ -4651,6 +4668,7 @@ fn default_autosave_minutes() -> u32 {
 ///
 /// Hotkeys and appearance colors stay out of this file. Hotkeys are stored
 /// in `hotkeys.json`, and appearance colors in `appearance.json`.
+/// Waveform filter settings are stored here so they stay put across files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Preferences {
@@ -4803,6 +4821,12 @@ struct Preferences {
     /// Playback speed of the background effect, as a percent. Missing keys stay at normal speed.
     #[serde(default = "default_ambient_effect_speed")]
     ambient_effect_speed: u16,
+    /// Waveform filter. Missing keys keep the filter off until it is applied.
+    #[serde(default)]
+    wave_filter: WaveFilterSettings,
+    /// True after Waveform settings has been confirmed at least once.
+    #[serde(default)]
+    wave_filter_confirmed: bool,
     /// The first-launch style screen has been confirmed. A file that predates
     /// this key is treated as already completed.
     #[serde(default)]
@@ -4895,6 +4919,8 @@ impl Preferences {
             ambient_effect: options.ambient_effect,
             snow_opacity: options.snow_opacity,
             ambient_effect_speed: options.ambient_effect_speed,
+            wave_filter: options.wave_filter.clone(),
+            wave_filter_confirmed: false,
             style_wizard_completed: false,
             visibility_stored: false,
             opacity_stored: false,
@@ -4958,6 +4984,7 @@ impl Preferences {
         options.ambient_effect = self.ambient_effect;
         options.snow_opacity = self.snow_opacity;
         options.ambient_effect_speed = self.ambient_effect_speed;
+        options.wave_filter = self.wave_filter.clone().sanitized();
     }
 
     fn copy_visibility_from(&mut self, other: &Self) {
@@ -4993,6 +5020,7 @@ impl Preferences {
         let mut preferences = Self::from_options(&options.sanitized());
         preferences.copy_visibility_from(&self);
         preferences.style_wizard_completed = self.style_wizard_completed;
+        preferences.wave_filter_confirmed = self.wave_filter_confirmed;
         let clamp = |value: &mut u8| *value = (*value).min(100);
         clamp(&mut preferences.layer_opacity.wave);
         clamp(&mut preferences.layer_opacity.beat);
@@ -6853,6 +6881,27 @@ struct DifficultyUnderlayRow {
     can_toggle: bool,
 }
 
+/// Unapplied Waveform settings dialog values.
+#[derive(Clone, Debug, PartialEq)]
+struct WaveformSettingsDraft {
+    filter: WaveFilterSettings,
+    shape: WaveformShape,
+    luminance: WaveformLuminance,
+    antialiasing: u8,
+}
+
+impl WaveformSettingsDraft {
+    fn defaults() -> Self {
+        let appearance = AppearanceColors::default();
+        Self {
+            filter: WaveFilterSettings::dialog_default(),
+            shape: appearance.waveform_shape,
+            luminance: appearance.waveform_luminance,
+            antialiasing: appearance.waveform_antialiasing,
+        }
+    }
+}
+
 pub struct EditorApp {
     pub document: Option<SmDocument>,
     pub mode: EditorMode,
@@ -6897,10 +6946,10 @@ pub struct EditorApp {
     wave_filter: WaveFilterSettings,
     /// True after OK has applied the dialog, so later opens keep those settings.
     wave_filter_confirmed: bool,
-    wave_filter_dialog: Option<WaveFilterSettings>,
+    waveform_settings_dialog: Option<WaveformSettingsDraft>,
     audio_editor: Option<AudioEditorDialog>,
-    /// Focus the Wave Filter OK button the next time the dialog is drawn.
-    wave_filter_focus_ok: bool,
+    /// Focus the Waveform settings OK button the next time the dialog is drawn.
+    waveform_settings_focus_ok: bool,
     pub sync_track: Option<SyncTrack>,
     /// Warp gaps for the current timing. Rebuilt only when that timing changes.
     warp_gap_cache: RefCell<Option<(u64, std::sync::Arc<Vec<(i64, i64)>>)>>,
@@ -7658,9 +7707,9 @@ impl EditorApp {
             filtered_waveform: None,
             wave_filter: WaveFilterSettings::default(),
             wave_filter_confirmed: false,
-            wave_filter_dialog: None,
+            waveform_settings_dialog: None,
             audio_editor: None,
-            wave_filter_focus_ok: false,
+            waveform_settings_focus_ok: false,
             sync_track: None,
             warp_gap_cache: RefCell::new(None),
             split_clock: RefCell::new(None),
@@ -7928,6 +7977,13 @@ impl EditorApp {
         preferences.opacity_stored = false;
         preferences.reverse_scroll_stored = false;
         app.editor_options = editor_options.sanitized();
+        app.wave_filter_confirmed = preferences.wave_filter_confirmed;
+        if app.wave_filter_confirmed {
+            app.wave_filter = app.editor_options.wave_filter.clone();
+        } else {
+            app.wave_filter = WaveFilterSettings::default();
+            app.editor_options.wave_filter = WaveFilterSettings::default();
+        }
         app.receptor_fraction =
             app.editor_options.starting_receptor_height_percent as f32 / 100.0;
         app.apply_starting_song_volume();
@@ -9071,6 +9127,8 @@ impl EditorApp {
         preferences.layer_opacity = self.layer_opacity.clone();
         preferences.reverse_scroll = self.reverse_scroll;
         preferences.style_wizard_completed = self.style_wizard_completed;
+        preferences.wave_filter = self.wave_filter.clone();
+        preferences.wave_filter_confirmed = self.wave_filter_confirmed;
         preferences
     }
 
@@ -14997,13 +15055,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
 
                                 self.document.is_some(),
                                 egui::Button::new(
-                                    self.labeled_hotkey("Wave Filter…", Action::OpenWaveFilter),
+                                    self.labeled_hotkey("Waveform settings…", Action::OpenWaveFilter),
                                 ),
                             )
                             .clicked()
                         {
                             ui.close_menu();
-                            self.open_wave_filter_dialog();
+                            self.open_waveform_settings_dialog();
                         }
                         if Self::menu_enabled(
                             ui,
@@ -38653,6 +38711,22 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
     }
 
+    fn waveform_settings_dialog_draft(&self) -> WaveformSettingsDraft {
+        WaveformSettingsDraft {
+            filter: Self::wave_filter_dialog_draft(&self.wave_filter, self.wave_filter_confirmed),
+            shape: self.editor_options.appearance.waveform_shape,
+            luminance: self.editor_options.appearance.waveform_luminance,
+            antialiasing: self.editor_options.appearance.waveform_antialiasing.min(3),
+        }
+    }
+
+    fn rebuild_filtered_waveform(&mut self) {
+        self.filtered_waveform = self
+            .wave_filter
+            .enabled
+            .then(|| WaveformMipMap::build_filtered(&self.audio, &self.wave_filter));
+    }
+
     fn current_music_path(&self) -> Option<PathBuf> {
         let music = self.document.as_ref()?.song.music.trim();
         if music.is_empty() {
@@ -38916,19 +38990,16 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
     }
 
-    fn open_wave_filter_dialog(&mut self) {
-        self.wave_filter_dialog = Some(Self::wave_filter_dialog_draft(
-            &self.wave_filter,
-            self.wave_filter_confirmed,
-        ));
-        self.wave_filter_focus_ok = true;
+    fn open_waveform_settings_dialog(&mut self) {
+        self.waveform_settings_dialog = Some(self.waveform_settings_dialog_draft());
+        self.waveform_settings_focus_ok = true;
     }
 
-    fn draw_wave_filter(&mut self, ctx: &egui::Context) {
-        if self.wave_filter_dialog.is_none() {
+    fn draw_waveform_settings(&mut self, ctx: &egui::Context) {
+        if self.waveform_settings_dialog.is_none() {
             return;
         }
-        let focus_ok = std::mem::take(&mut self.wave_filter_focus_ok);
+        let focus_ok = std::mem::take(&mut self.waveform_settings_focus_ok);
         let group_border = self.editor_options.appearance.program.dialog_group_border;
         let button_text = self.editor_options.appearance.program.button_text;
         let button_background = self.editor_options.appearance.program.button_background;
@@ -38946,14 +39017,14 @@ self.document.is_some(), egui::Button::new("Properties…"))
             .button_disabled_border;
         let program = self.editor_options.appearance.program.clone();
         let pane_background = program.pane_background.clone();
-        let Some(draft) = &mut self.wave_filter_dialog else {
+        let Some(draft) = &mut self.waveform_settings_dialog else {
             return;
         };
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
         let mut restore_defaults = false;
-        egui::Window::new("Wave Filter")
+        egui::Window::new("Waveform settings")
             .order(egui::Order::Foreground)
             .open(&mut open)
             .collapsible(false)
@@ -38977,20 +39048,20 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 ui.set_min_width(330.0);
                 ui.label("Wave Filter cleans up noisy waveforms to help you find beats easier.");
                 ui.add_space(8.0);
-                ui.checkbox(&mut draft.enabled, "Enable Wave Filter");
+                ui.checkbox(&mut draft.filter.enabled, "Enable Wave Filter");
                 ui.add_space(8.0);
-                ui.add_enabled_ui(draft.enabled, |ui| {
+                ui.add_enabled_ui(draft.filter.enabled, |ui| {
                     ui.columns(2, |columns| {
                         Self::show_dialog_group(&mut columns[0], group_border, |ui| {
                             ui.set_min_height(88.0);
                             ui.label("Filter Type");
                             ui.radio_value(
-                                &mut draft.filter_type,
+                                &mut draft.filter.filter_type,
                                 WaveFilterType::HighPass,
                                 "high-pass",
                             );
                             ui.radio_value(
-                                &mut draft.filter_type,
+                                &mut draft.filter.filter_type,
                                 WaveFilterType::LowPass,
                                 "low-pass",
                             );
@@ -38999,28 +39070,112 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             ui.set_min_height(88.0);
                             ui.label("Impulse Response");
                             ui.radio_value(
-                                &mut draft.response,
+                                &mut draft.filter.response,
                                 ImpulseResponse::Infinite,
                                 "infinite",
                             );
-                            ui.radio_value(&mut draft.response, ImpulseResponse::Finite, "finite");
+                            ui.radio_value(
+                                &mut draft.filter.response,
+                                ImpulseResponse::Finite,
+                                "finite",
+                            );
                         });
                     });
                     ui.add_space(7.0);
                     Self::show_dialog_group(ui, group_border, |ui| {
                         ui.label("Filter Strength");
                         ui.add_space(8.0);
-                        ui.add(egui::Slider::new(&mut draft.strength, 1..=10).show_value(true));
+                        ui.add(egui::Slider::new(&mut draft.filter.strength, 1..=10).show_value(true));
                         ui.add_space(8.0);
                     });
                     ui.add_space(8.0);
                     ui.checkbox(
-                        &mut draft.show_original,
+                        &mut draft.filter.show_original,
                         "Show filtered and original waves together",
                     );
                     ui.add_space(5.0);
-                    ui.checkbox(&mut draft.rescale, "Rescale filtered wave");
+                    ui.checkbox(&mut draft.filter.rescale, "Rescale filtered wave");
                 });
+                ui.add_space(10.0);
+                Self::show_dialog_group(ui, group_border, |ui| {
+                    ui.label("Drawing");
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Shape");
+                        egui::ComboBox::from_id_salt("waveform_settings_shape")
+                            .selected_text(match draft.shape {
+                                WaveformShape::Rectified => "Rectified",
+                                WaveformShape::Signed => "Signed",
+                            })
+                            .width(120.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut draft.shape,
+                                    WaveformShape::Rectified,
+                                    "Rectified",
+                                );
+                                ui.selectable_value(&mut draft.shape, WaveformShape::Signed, "Signed");
+                            })
+                            .response
+                            .on_hover_text(
+                                "Rectified mirrors each row around the center. Signed draws the lowest sample to the highest.",
+                            );
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Brightness");
+                        egui::ComboBox::from_id_salt("waveform_settings_luminance")
+                            .selected_text(match draft.luminance {
+                                WaveformLuminance::Uniform => "Uniform",
+                                WaveformLuminance::Amplitude => "By amplitude",
+                            })
+                            .width(120.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut draft.luminance,
+                                    WaveformLuminance::Uniform,
+                                    "Uniform",
+                                );
+                                ui.selectable_value(
+                                    &mut draft.luminance,
+                                    WaveformLuminance::Amplitude,
+                                    "By amplitude",
+                                );
+                            })
+                            .response
+                            .on_hover_text(
+                                "Uniform fills every row fully. By amplitude dims quiet rows.",
+                            );
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Smoothing");
+                        let smoothing = match draft.antialiasing.min(3) {
+                            0 => "Off",
+                            1 => "2×",
+                            2 => "3×",
+                            _ => "4×",
+                        };
+                        egui::ComboBox::from_id_salt("waveform_settings_smoothing")
+                            .selected_text(smoothing)
+                            .width(120.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut draft.antialiasing, 0, "Off");
+                                ui.selectable_value(&mut draft.antialiasing, 1, "2×");
+                                ui.selectable_value(&mut draft.antialiasing, 2, "3×");
+                                ui.selectable_value(&mut draft.antialiasing, 3, "4×");
+                            })
+                            .response
+                            .on_hover_text(
+                                "Off draws hard edges. 2×, 3×, and 4× average that many sub-rows into each pixel row.",
+                            );
+                    });
+                });
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Looking to customize waveform colors? You can do that from Appearance preferences.",
+                    )
+                    .small(),
+                );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.add_space(40.0);
@@ -39050,25 +39205,24 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 });
             });
         if restore_defaults {
-            self.wave_filter_dialog = Some(WaveFilterSettings::dialog_default());
-            self.wave_filter_focus_ok = true;
+            self.waveform_settings_dialog = Some(WaveformSettingsDraft::defaults());
+            self.waveform_settings_focus_ok = true;
         } else if apply {
             let settings = self
-                .wave_filter_dialog
+                .waveform_settings_dialog
                 .take()
-                .expect("wave filter settings");
-            self.filtered_waveform = settings
-                .enabled
-                .then(|| WaveformMipMap::build_filtered(&self.audio, &settings));
-            self.wave_filter = settings;
+                .expect("waveform settings");
+            self.wave_filter = settings.filter.sanitized();
+            self.editor_options.wave_filter = self.wave_filter.clone();
+            self.editor_options.appearance.waveform_shape = settings.shape;
+            self.editor_options.appearance.waveform_luminance = settings.luminance;
+            self.editor_options.appearance.waveform_antialiasing = settings.antialiasing.min(3);
             self.wave_filter_confirmed = true;
-            self.status_message = if self.wave_filter.enabled {
-                "Wave filter applied".to_owned()
-            } else {
-                "Wave filter disabled".to_owned()
-            };
+            self.rebuild_filtered_waveform();
+            self.persist_editor_options_if_changed();
+            self.status_message = "Waveform settings applied".to_owned();
         } else if cancel || !open {
-            self.wave_filter_dialog = None;
+            self.waveform_settings_dialog = None;
         }
     }
 
@@ -39147,6 +39301,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         self.options_pane = pane;
         if restore_defaults {
             self.editor_options = EditorOptions::default();
+            self.wave_filter = WaveFilterSettings::default();
+            self.wave_filter_confirmed = false;
+            self.rebuild_filtered_waveform();
             self.assets
                 .set_noteskins(self.editor_options.noteskins.clone());
             self.apply_hold_body_draw_options();
@@ -41055,34 +41212,6 @@ self.document.is_some(), egui::Button::new("Properties…"))
         });
     }
 
-    fn appearance_choice_row<T: PartialEq + Copy>(
-        ui: &mut egui::Ui,
-        id: &str,
-        label: &str,
-        hover: &str,
-        value: &mut T,
-        choices: &[(&str, T)],
-    ) {
-        let selected = choices
-            .iter()
-            .find(|(_, choice)| choice == value)
-            .map(|(name, _)| *name)
-            .unwrap_or("");
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt(id)
-                .selected_text(selected)
-                .width(88.0)
-                .show_ui(ui, |ui| {
-                    for (name, choice) in choices {
-                        ui.selectable_value(value, *choice, *name);
-                    }
-                })
-                .response
-                .on_hover_text(hover);
-            Self::appearance_window_label(ui, label);
-        });
-    }
-
     fn appearance_dotted_line_controls(ui: &mut egui::Ui, style: &mut DottedLineStyle) {
         Self::appearance_rgba_row(ui, "Color", &mut style.color);
         Self::appearance_drag_row(
@@ -42493,36 +42622,6 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         .max_decimals(0)
                         .suffix(" %"),
                 );
-                Self::appearance_choice_row(
-                    ui,
-                    "waveform_shape",
-                    "Shape",
-                    "Rectified mirrors each row around the center. Signed draws the lowest sample to the highest.",
-                    &mut colors.waveform_shape,
-                    &[
-                        ("Rectified", WaveformShape::Rectified),
-                        ("Signed", WaveformShape::Signed),
-                    ],
-                );
-                Self::appearance_choice_row(
-                    ui,
-                    "waveform_luminance",
-                    "Brightness",
-                    "Uniform fills every row fully. By amplitude dims quiet rows.",
-                    &mut colors.waveform_luminance,
-                    &[
-                        ("Uniform", WaveformLuminance::Uniform),
-                        ("By amplitude", WaveformLuminance::Amplitude),
-                    ],
-                );
-                Self::appearance_choice_row(
-                    ui,
-                    "waveform_antialiasing",
-                    "Smoothing",
-                    "Off draws hard edges. 2×, 3×, and 4× average that many sub-rows into each pixel row.",
-                    &mut colors.waveform_antialiasing,
-                    &[("Off", 0), ("2×", 1), ("3×", 2), ("4×", 3)],
-                );
                 Self::appearance_fill_row(ui, "Filter", &mut colors.waveform_filter);
                 Self::appearance_drag_row(
                     ui,
@@ -42910,65 +43009,73 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 ui.horizontal_wrapped(|ui| {
                     if Self::appearance_button(ui, "Dark mode").clicked() {
                         let program = ProgramAppearance::dark().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::default(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(true);
                     }
                     if Self::appearance_button(ui, "Light mode").clicked() {
                         let program = ProgramAppearance::light().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::default(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(false);
                     }
                     if Self::appearance_button(ui, "Monokai Dark").clicked() {
                         let program = ProgramAppearance::monokai().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::monokai(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(true);
                     }
                     if Self::appearance_button(ui, "Pink").clicked() {
                         let program = ProgramAppearance::pink().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::pink(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(false);
                     }
                     if Self::appearance_button(ui, "Dark Pink").clicked() {
                         let program = ProgramAppearance::dark_pink().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::dark_pink(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(true);
                     }
                     if Self::appearance_button(ui, "Sepia").clicked() {
                         let program = ProgramAppearance::sepia().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::sepia(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(true);
                     }
                     if Self::appearance_button(ui, "Midnight").clicked() {
                         let program = ProgramAppearance::midnight().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::midnight(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(true);
                     }
                     if Self::appearance_button(ui, "McDonald's").clicked() {
                         let program = ProgramAppearance::mcdonalds().with_font_of(&colors.program);
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::mcdonalds(),
-                            &program,
+                            program,
                         );
                         program_preset = Some(true);
                     }
@@ -42981,23 +43088,26 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 ui.horizontal_wrapped(|ui| {
                     if Self::appearance_button(ui, "Default (Arrow Vortex)").clicked() {
                         let program = colors.program.clone();
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::arrow_vortex(),
-                            &program,
+                            program,
                         );
                     }
                     if Self::appearance_button(ui, "Default (DDReam Plus)").clicked() {
                         let program = colors.program.clone();
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::default(),
-                            &program,
+                            program,
                         );
                     }
                     if Self::appearance_button(ui, "DDReam classic").clicked() {
                         let program = colors.program.clone();
-                        *colors = AppearanceColors::chart_preset_preserving_program(
+                        AppearanceColors::apply_chart_preset(
+                            colors,
                             AppearanceColors::ddream_classic(),
-                            &program,
+                            program,
                         );
                     }
                 });
@@ -50879,7 +50989,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             || self.show_appearance
             || self.show_hotkeys
             || self.show_restore_backup
-            || self.wave_filter_dialog.is_some()
+            || self.waveform_settings_dialog.is_some()
             || self.audio_editor.is_some()
             || self.song_properties.is_some()
             || self.difficulty_meters.is_some()
@@ -50921,8 +51031,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.show_hotkeys = false;
         } else if self.show_restore_backup {
             self.show_restore_backup = false;
-        } else if self.wave_filter_dialog.is_some() {
-            self.wave_filter_dialog = None;
+        } else if self.waveform_settings_dialog.is_some() {
+            self.waveform_settings_dialog = None;
         } else if self.audio_editor.is_some() {
             self.audio_editor = None;
         } else if self.song_properties.is_some() {
@@ -52896,7 +53006,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             && self.document.is_some()
             && self.consume_action(ctx, Action::OpenWaveFilter)
         {
-            self.open_wave_filter_dialog();
+            self.open_waveform_settings_dialog();
         }
         if !self.track_has_beats() {
             // Without beats on the clock this chart draws, there is no row
@@ -53487,7 +53597,7 @@ impl eframe::App for EditorApp {
         self.draw_song_list_generator(ctx);
         self.draw_chart_info(ctx);
         self.draw_song_properties(ctx);
-        self.draw_wave_filter(ctx);
+        self.draw_waveform_settings(ctx);
         self.draw_audio_editor(ctx);
         self.draw_options(ctx);
         self.reconcile_preview_pane();
@@ -62834,6 +62944,68 @@ mod tests {
         let again = EditorApp::wave_filter_dialog_draft(&applied, true);
         assert!(!again.enabled);
         assert_eq!(again.strength, 4);
+    }
+
+    #[test]
+    fn wave_filter_round_trips_through_preferences_json() {
+        let mut options = EditorOptions::default();
+        options.wave_filter.enabled = true;
+        options.wave_filter.filter_type = crate::waveform::WaveFilterType::LowPass;
+        options.wave_filter.response = crate::waveform::ImpulseResponse::Finite;
+        options.wave_filter.strength = 4;
+        options.wave_filter.show_original = false;
+        options.wave_filter.rescale = false;
+        let mut preferences = super::Preferences::from_options(&options);
+        preferences.wave_filter_confirmed = true;
+        let json = serde_json::to_string(&preferences).unwrap();
+        let parsed = EditorApp::parse_preferences(&json).unwrap();
+        assert!(parsed.wave_filter.enabled);
+        assert_eq!(
+            parsed.wave_filter.filter_type,
+            crate::waveform::WaveFilterType::LowPass
+        );
+        assert_eq!(
+            parsed.wave_filter.response,
+            crate::waveform::ImpulseResponse::Finite
+        );
+        assert_eq!(parsed.wave_filter.strength, 4);
+        assert!(!parsed.wave_filter.show_original);
+        assert!(!parsed.wave_filter.rescale);
+        assert!(parsed.wave_filter_confirmed);
+
+        let mut applied = EditorOptions::default();
+        parsed.apply_to(&mut applied);
+        assert!(applied.wave_filter.enabled);
+        assert_eq!(applied.wave_filter.strength, 4);
+
+        let missing = EditorApp::parse_preferences("{}").unwrap();
+        assert!(!missing.wave_filter.enabled);
+        assert!(!missing.wave_filter_confirmed);
+        let clamped = EditorApp::parse_preferences(r#"{"wave_filter":{"strength":0}}"#).unwrap();
+        assert_eq!(clamped.wave_filter.strength, 1);
+    }
+
+    #[test]
+    fn color_presets_keep_waveform_drawing_settings() {
+        let mut colors = super::AppearanceColors::default();
+        colors.waveform_shape = super::WaveformShape::Signed;
+        colors.waveform_luminance = super::WaveformLuminance::Amplitude;
+        colors.waveform_antialiasing = 0;
+        super::AppearanceColors::apply_chart_preset(
+            &mut colors,
+            super::AppearanceColors::monokai(),
+            super::ProgramAppearance::dark(),
+        );
+        assert_eq!(colors.waveform_shape, super::WaveformShape::Signed);
+        assert_eq!(
+            colors.waveform_luminance,
+            super::WaveformLuminance::Amplitude
+        );
+        assert_eq!(colors.waveform_antialiasing, 0);
+        assert_eq!(
+            colors.waveform_foreground,
+            super::AppearanceColors::monokai().waveform_foreground
+        );
     }
 
     #[test]

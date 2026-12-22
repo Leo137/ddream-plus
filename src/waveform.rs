@@ -2,23 +2,28 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::{Deserialize, Serialize};
+
 use crate::audio::AudioData;
 
 static NEXT_WAVEFORM_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WaveFilterType {
     HighPass,
     LowPass,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ImpulseResponse {
     Infinite,
     Finite,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WaveFilterSettings {
     pub enabled: bool,
     pub filter_type: WaveFilterType,
@@ -49,6 +54,11 @@ impl WaveFilterSettings {
             enabled: true,
             ..Self::default()
         }
+    }
+
+    pub fn sanitized(mut self) -> Self {
+        self.strength = self.strength.clamp(1, 10);
+        self
     }
 }
 
@@ -599,6 +609,28 @@ mod tests {
         assert_eq!(dialog.strength, 10);
         assert!(dialog.show_original);
         assert!(dialog.rescale);
+        let clamped = WaveFilterSettings {
+            strength: 0,
+            ..WaveFilterSettings::default()
+        }
+        .sanitized();
+        assert_eq!(clamped.strength, 1);
+        let json = serde_json::to_string(&WaveFilterSettings {
+            enabled: true,
+            filter_type: WaveFilterType::LowPass,
+            response: ImpulseResponse::Finite,
+            strength: 4,
+            show_original: false,
+            rescale: false,
+        })
+        .unwrap();
+        let parsed: WaveFilterSettings = serde_json::from_str(&json).unwrap();
+        assert!(parsed.enabled);
+        assert_eq!(parsed.filter_type, WaveFilterType::LowPass);
+        assert_eq!(parsed.response, ImpulseResponse::Finite);
+        assert_eq!(parsed.strength, 4);
+        assert!(!parsed.show_original);
+        assert!(!parsed.rescale);
     }
 
     #[test]
