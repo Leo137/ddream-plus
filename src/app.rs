@@ -40120,63 +40120,87 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     .wrap(),
                 );
                 ui.add_space(10.0);
-                ui.checkbox(&mut draft.filter.enabled, "Enable Wave Filter");
+                Self::options_checkbox(ui, &mut draft.filter.enabled, "Enable Wave Filter");
                 ui.add_space(8.0);
                 ui.add_enabled_ui(draft.filter.enabled, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.set_max_width(ui.available_width());
-                    let gap = 8.0;
-                    let column_width = ((ui.available_width() - gap) * 0.5).max(140.0);
+                    ui.set_max_width(content_width);
+                    let gap = 10.0;
+                    let row_width = content_width.min(ui.available_width());
+                    let column_width = ((row_width - gap) * 0.5).floor().max(120.0);
+                    const GROUP_HEIGHT: f32 = 96.0;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(column_width, 96.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_min_size(egui::vec2(column_width, 96.0));
-                                ui.set_max_width(column_width);
-                                Self::show_dialog_group(ui, group_border, |ui| {
-                                    ui.set_max_width(ui.available_width());
-                                    ui.set_min_height(78.0);
-                                    ui.label("Filter Type");
-                                    ui.add_space(4.0);
-                                    ui.radio_value(
-                                        &mut draft.filter.filter_type,
-                                        WaveFilterType::HighPass,
-                                        "high-pass",
-                                    );
-                                    ui.radio_value(
-                                        &mut draft.filter.filter_type,
-                                        WaveFilterType::LowPass,
-                                        "low-pass",
-                                    );
-                                });
-                            },
+                        let filter_type = ui
+                            .allocate_ui_with_layout(
+                                egui::vec2(column_width, GROUP_HEIGHT),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.set_min_size(egui::vec2(column_width, GROUP_HEIGHT));
+                                    ui.set_max_width(column_width);
+                                    Self::waveform_filter_choice_group(
+                                        ui,
+                                        group_border,
+                                        "Filter Type",
+                                        column_width,
+                                        GROUP_HEIGHT,
+                                        |ui| {
+                                            Self::waveform_filter_radio(
+                                                ui,
+                                                &mut draft.filter.filter_type,
+                                                WaveFilterType::HighPass,
+                                                "High-pass",
+                                            );
+                                            ui.add_space(2.0);
+                                            Self::waveform_filter_radio(
+                                                ui,
+                                                &mut draft.filter.filter_type,
+                                                WaveFilterType::LowPass,
+                                                "Low-pass",
+                                            );
+                                        },
+                                    )
+                                },
+                            )
+                            .inner;
+                        let impulse = ui
+                            .allocate_ui_with_layout(
+                                egui::vec2(column_width, GROUP_HEIGHT),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.set_min_size(egui::vec2(column_width, GROUP_HEIGHT));
+                                    ui.set_max_width(column_width);
+                                    Self::waveform_filter_choice_group(
+                                        ui,
+                                        group_border,
+                                        "Impulse Response",
+                                        column_width,
+                                        GROUP_HEIGHT,
+                                        |ui| {
+                                            Self::waveform_filter_radio(
+                                                ui,
+                                                &mut draft.filter.response,
+                                                ImpulseResponse::Infinite,
+                                                "Infinite",
+                                            );
+                                            ui.add_space(2.0);
+                                            Self::waveform_filter_radio(
+                                                ui,
+                                                &mut draft.filter.response,
+                                                ImpulseResponse::Finite,
+                                                "Finite",
+                                            );
+                                        },
+                                    )
+                                },
+                            )
+                            .inner;
+                        #[cfg(test)]
+                        Self::note_waveform_filter_group_rects(
+                            ui.ctx(),
+                            filter_type,
+                            impulse,
                         );
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(column_width, 96.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_min_size(egui::vec2(column_width, 96.0));
-                                ui.set_max_width(column_width);
-                                Self::show_dialog_group(ui, group_border, |ui| {
-                                    ui.set_max_width(ui.available_width());
-                                    ui.set_min_height(78.0);
-                                    ui.label("Impulse Response");
-                                    ui.add_space(4.0);
-                                    ui.radio_value(
-                                        &mut draft.filter.response,
-                                        ImpulseResponse::Infinite,
-                                        "infinite",
-                                    );
-                                    ui.radio_value(
-                                        &mut draft.filter.response,
-                                        ImpulseResponse::Finite,
-                                        "finite",
-                                    );
-                                });
-                            },
-                        );
+                        let _ = (filter_type, impulse);
                     });
                     ui.add_space(8.0);
                     Self::show_dialog_group(ui, group_border, |ui| {
@@ -40195,12 +40219,17 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         });
                     });
                     ui.add_space(8.0);
-                    ui.checkbox(
+                    Self::options_checkbox(
+                        ui,
                         &mut draft.filter.show_original,
                         "Show filtered and original waves together",
                     );
                     ui.add_space(4.0);
-                    ui.checkbox(&mut draft.filter.rescale, "Rescale filtered wave");
+                    Self::options_checkbox(
+                        ui,
+                        &mut draft.filter.rescale,
+                        "Rescale filtered wave",
+                    );
                 });
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -40365,6 +40394,75 @@ self.document.is_some(), egui::Button::new("Properties…"))
         egui::Frame::group(ui.style())
             .stroke(Stroke::new(1.0, Self::rgba(border)))
             .show(ui, add_contents)
+    }
+
+    fn waveform_filter_radio<T: PartialEq>(
+        ui: &mut egui::Ui,
+        current: &mut T,
+        value: T,
+        label: &str,
+    ) -> egui::Response {
+        let color = Self::appearance_window_text_color(ui);
+        ui.scope(|ui| {
+            {
+                let widgets = &mut ui.visuals_mut().widgets;
+                widgets.inactive.fg_stroke.color = color;
+                widgets.hovered.fg_stroke.color = color;
+                widgets.active.fg_stroke.color = color;
+                widgets.open.fg_stroke.color = color;
+            }
+            ui.radio_value(current, value, egui::RichText::new(label).color(color))
+        })
+        .inner
+    }
+
+    fn waveform_filter_choice_group(
+        ui: &mut egui::Ui,
+        border: [u8; 4],
+        title: &str,
+        width: f32,
+        height: f32,
+        add_choices: impl FnOnce(&mut egui::Ui),
+    ) -> egui::Rect {
+        let frame = egui::Frame::group(ui.style()).stroke(Stroke::new(1.0, Self::rgba(border)));
+        let margin = frame.total_margin();
+        let inner_width = (width - margin.sum().x).max(80.0);
+        let inner_height = (height - margin.sum().y).max(64.0);
+        frame
+            .show(ui, |ui| {
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_min_size(egui::vec2(inner_width, inner_height));
+                    ui.set_max_width(inner_width);
+                    ui.label(
+                        egui::RichText::new(title)
+                            .strong()
+                            .color(Self::appearance_window_text_color(ui)),
+                    );
+                    ui.add_space(6.0);
+                    add_choices(ui);
+                });
+            })
+            .response
+            .rect
+    }
+
+    #[cfg(test)]
+    fn waveform_filter_group_rects_id() -> egui::Id {
+        egui::Id::new("waveform_filter_group_rects")
+    }
+
+    #[cfg(test)]
+    fn note_waveform_filter_group_rects(
+        ctx: &egui::Context,
+        filter_type: egui::Rect,
+        impulse: egui::Rect,
+    ) {
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                Self::waveform_filter_group_rects_id(),
+                (filter_type, impulse),
+            );
+        });
     }
 
     /// Button fill and label. The window × stays on the context style's close-icon color,
@@ -64535,6 +64633,77 @@ mod tests {
         }
         assert!(
             widths.len() >= 8,
+            "waveform settings window did not open: {widths:?}"
+        );
+        let first = widths[1];
+        let last = *widths.last().unwrap();
+        assert!(
+            last <= first + 1.0 && last <= super::WAVEFORM_SETTINGS_WIDTH + 24.0,
+            "waveform settings grew from {first} to {last}: {widths:?}"
+        );
+    }
+
+    #[test]
+    fn waveform_filter_groups_share_size_and_fill_the_row() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
+        app.open_waveform_settings_dialog();
+        {
+            let draft = app
+                .waveform_settings_dialog
+                .as_mut()
+                .expect("waveform settings");
+            draft.filter.enabled = true;
+        }
+        let mut raw = eframe::egui::RawInput::default();
+        raw.screen_rect = Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::Vec2::new(1400.0, 900.0),
+        ));
+        let mut widths = Vec::new();
+        let mut groups = None;
+        for _ in 0..8 {
+            let _ = ctx.run(raw.clone(), |ctx| {
+                app.draw_waveform_settings(ctx);
+            });
+            if let Some(rect) = ctx.memory(|mem| {
+                mem.area_rect(eframe::egui::Id::new("waveform-settings-dialog-v2"))
+            }) {
+                widths.push(rect.width());
+            }
+            groups = ctx.data(|data| {
+                data.get_temp::<(eframe::egui::Rect, eframe::egui::Rect)>(
+                    EditorApp::waveform_filter_group_rects_id(),
+                )
+            });
+        }
+        let (filter_type, impulse) = groups.expect("filter groups");
+        assert!(
+            (filter_type.width() - impulse.width()).abs() <= 1.0,
+            "filter groups have different widths: {filter_type:?} {impulse:?}"
+        );
+        assert!(
+            (filter_type.height() - impulse.height()).abs() <= 1.0,
+            "filter groups have different heights: {filter_type:?} {impulse:?}"
+        );
+        assert!(
+            (filter_type.top() - impulse.top()).abs() <= 1.0,
+            "filter groups are not on the same row: {filter_type:?} {impulse:?}"
+        );
+        assert!(
+            impulse.left() > filter_type.right(),
+            "impulse group should sit to the right of filter type: {filter_type:?} {impulse:?}"
+        );
+        let window = ctx
+            .memory(|mem| mem.area_rect(eframe::egui::Id::new("waveform-settings-dialog-v2")))
+            .expect("waveform settings window");
+        let used = impulse.right() - filter_type.left();
+        assert!(
+            used >= window.width() - 48.0,
+            "filter groups leave unused row space: used {used} in {window:?}"
+        );
+        assert!(
+            widths.len() >= 4,
             "waveform settings window did not open: {widths:?}"
         );
         let first = widths[1];
