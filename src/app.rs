@@ -39981,12 +39981,14 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let mut cancel = false;
         let mut restore_defaults = false;
         egui::Window::new("Waveform settings")
+            .id(egui::Id::new("waveform-settings-dialog-v2"))
             .order(egui::Order::Foreground)
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .default_width(WAVEFORM_SETTINGS_WIDTH)
             .min_width(WAVEFORM_SETTINGS_WIDTH)
+            .max_width(WAVEFORM_SETTINGS_WIDTH)
             .frame(Self::pane_window_frame(ctx, &program))
             .show(ctx, |ui| {
                 Self::paint_window_pane_background(ui, &pane_background);
@@ -40002,9 +40004,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     button_disabled_background,
                     button_disabled_border,
                 );
-                ui.set_width(ui.available_width());
+                // A group frame adds its own margin. Sizing children from the
+                // current available width would widen that frame every frame.
+                let content_width = ui.available_width().min(WAVEFORM_SETTINGS_WIDTH);
+                ui.set_width(content_width);
+                ui.set_max_width(content_width);
                 Self::show_dialog_group(ui, group_border, |ui| {
-                    ui.set_min_width(ui.available_width().max(200.0));
+                    ui.set_max_width(ui.available_width());
                     ui.label("Drawing");
                     ui.add_space(6.0);
                     const DRAWING_LABEL_WIDTH: f32 = 92.0;
@@ -40118,9 +40124,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 ui.add_space(8.0);
                 ui.add_enabled_ui(draft.filter.enabled, |ui| {
                     ui.set_width(ui.available_width());
+                    ui.set_max_width(ui.available_width());
                     let gap = 8.0;
                     let column_width = ((ui.available_width() - gap) * 0.5).max(140.0);
-                    let group_inner_width = (column_width - 16.0).max(100.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         ui.allocate_ui_with_layout(
@@ -40128,8 +40134,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
                                 ui.set_min_size(egui::vec2(column_width, 96.0));
+                                ui.set_max_width(column_width);
                                 Self::show_dialog_group(ui, group_border, |ui| {
-                                    ui.set_min_width(group_inner_width);
+                                    ui.set_max_width(ui.available_width());
                                     ui.set_min_height(78.0);
                                     ui.label("Filter Type");
                                     ui.add_space(4.0);
@@ -40151,8 +40158,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
                                 ui.set_min_size(egui::vec2(column_width, 96.0));
+                                ui.set_max_width(column_width);
                                 Self::show_dialog_group(ui, group_border, |ui| {
-                                    ui.set_min_width(group_inner_width);
+                                    ui.set_max_width(ui.available_width());
                                     ui.set_min_height(78.0);
                                     ui.label("Impulse Response");
                                     ui.add_space(4.0);
@@ -40172,7 +40180,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     });
                     ui.add_space(8.0);
                     Self::show_dialog_group(ui, group_border, |ui| {
-                        ui.set_min_width(ui.available_width().max(200.0));
+                        ui.set_max_width(ui.available_width());
                         ui.label("Filter Strength");
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
@@ -64343,6 +64351,39 @@ mod tests {
         assert_eq!(
             colors.waveform_foreground,
             super::AppearanceColors::monokai().waveform_foreground
+        );
+    }
+
+    #[test]
+    fn waveform_settings_window_keeps_its_width() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
+        app.open_waveform_settings_dialog();
+        let mut raw = eframe::egui::RawInput::default();
+        raw.screen_rect = Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::Vec2::new(1400.0, 900.0),
+        ));
+        let mut widths = Vec::new();
+        for _ in 0..16 {
+            let _ = ctx.run(raw.clone(), |ctx| {
+                app.draw_waveform_settings(ctx);
+            });
+            if let Some(rect) = ctx.memory(|mem| {
+                mem.area_rect(eframe::egui::Id::new("waveform-settings-dialog-v2"))
+            }) {
+                widths.push(rect.width());
+            }
+        }
+        assert!(
+            widths.len() >= 8,
+            "waveform settings window did not open: {widths:?}"
+        );
+        let first = widths[1];
+        let last = *widths.last().unwrap();
+        assert!(
+            last <= first + 1.0 && last <= super::WAVEFORM_SETTINGS_WIDTH + 24.0,
+            "waveform settings grew from {first} to {last}: {widths:?}"
         );
     }
 
