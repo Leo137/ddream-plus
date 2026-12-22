@@ -193,6 +193,16 @@ impl SnapListSettings {
         true
     }
 
+    /// Move the snap at `from` so it sits at `to`, matching a drag onto that row.
+    pub fn reorder_entry(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.entries.len() || to >= self.entries.len() || from == to {
+            return false;
+        }
+        let entry = self.entries.remove(from);
+        self.entries.insert(to, entry);
+        true
+    }
+
     /// Nearest remaining visible snap, by numeric snap value.
     pub fn nearest_visible(&self, from: ActiveSnap) -> Option<ActiveSnap> {
         let origin = self.value_for(from).unwrap_or(4.0);
@@ -525,6 +535,19 @@ mod tests {
         assert_eq!(snap_row_nearest(18.0, 16.0), 24);
         assert_eq!(advance_snap_row(12.0, 16.0, 1, 1), 24);
         assert_eq!(advance_snap_row(12.0, 16.0, -1, 1), 0);
+    }
+
+    #[test]
+    fn reorder_entry_moves_a_snap_to_the_drop_row() {
+        let mut settings = SnapListSettings::default();
+        assert!(settings.reorder_entry(0, 2));
+        let values: Vec<f64> = settings.entries.iter().map(|entry| entry.value()).collect();
+        assert_eq!(values[..4], [8.0, 12.0, 4.0, 16.0]);
+        assert!(settings.reorder_entry(3, 0));
+        let values: Vec<f64> = settings.entries.iter().map(|entry| entry.value()).collect();
+        assert_eq!(values[..4], [16.0, 8.0, 12.0, 4.0]);
+        assert!(!settings.reorder_entry(1, 1));
+        assert!(!settings.reorder_entry(0, 99));
     }
 
     #[test]

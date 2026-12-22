@@ -28,7 +28,7 @@ The Editor page is how charting behaves. **Custom snaps** is the snap list. The 
 
 ## Custom snaps
 
-**Options → Custom snaps** is the snap list. By default it is 4ths through 192nds, and no custom snaps are created. Add a snap from 1 to 192, including a decimal such as 20.5. A custom snap can use the same number as a standard snap. StepMania and Etterna only store 192nds, so a snap that does not divide 192 lands on the closest 192nds. Up and Down change the order. Uncheck a snap to hide it from **View → Snap** and from Left and Right. Delete removes a custom snap. If the snap you are using is hidden or deleted, the editor switches to the nearest remaining snap.
+**Options → Custom snaps** is the snap list. By default it is 4ths through 192nds, and no custom snaps are created. Add a snap from 1 to 192, including a decimal such as 20.5. A custom snap can use the same number as a standard snap. StepMania and Etterna only store 192nds, so a snap that does not divide 192 lands on the closest 192nds. Up and Down change the order. You can also drag a snap name onto another row, the same way Note Layers are reordered. Uncheck a snap to hide it from **View → Snap** and from Left and Right. Delete removes a custom snap. If the snap you are using is hidden or deleted, the editor switches to the nearest remaining snap.
 
 Custom snaps share one fill color and one status text color in **Tools → Appearance → Program → Snaps**. Those colors start from the 192nds colors of the current theme. Notes keep the usual colors of the rows they land on.
 

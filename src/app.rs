@@ -525,6 +525,10 @@ impl PlaylistRuntime {
     }
 }
 
+/// Snap list row being dragged in Options → Custom snaps.
+#[derive(Clone, Copy, Debug)]
+struct CustomSnapRowDrag(usize);
+
 /// Press that started a move or resize of the undocked playlist song card.
 #[derive(Clone, Copy, Debug)]
 struct SongCardDrag {
@@ -41835,6 +41839,48 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
     }
 
+    fn custom_snap_row_drag_payload(
+        ui: &egui::Ui,
+        drag_id: egui::Id,
+        index: usize,
+        response: &egui::Response,
+    ) {
+        if response.dragged() {
+            ui.ctx().set_dragged_id(drag_id);
+            egui::DragAndDrop::set_payload(ui.ctx(), CustomSnapRowDrag(index));
+        } else if ui.ctx().is_being_dragged(drag_id) {
+            egui::DragAndDrop::set_payload(ui.ctx(), CustomSnapRowDrag(index));
+        }
+    }
+
+    fn custom_snap_row_label(
+        ui: &mut egui::Ui,
+        name: &str,
+        color: egui::Color32,
+        size: [f32; 2],
+    ) -> egui::Response {
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(size[0], size[1]),
+            egui::Sense::click_and_drag(),
+        );
+        if ui.is_rect_visible(rect) {
+            let font = ui
+                .style()
+                .text_styles
+                .get(&egui::TextStyle::Body)
+                .cloned()
+                .unwrap_or_else(|| egui::FontId::proportional(14.0));
+            ui.painter().text(
+                rect.left_center(),
+                egui::Align2::LEFT_CENTER,
+                name,
+                font,
+                color,
+            );
+        }
+        response.on_hover_text("Drag to change the order.")
+    }
+
     fn custom_snap_list_button(
         ui: &mut egui::Ui,
         enabled: bool,
@@ -41915,6 +41961,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let mut move_up = None;
         let mut move_down = None;
         let mut delete = None;
+        let mut reorder = None;
         let count = self.editor_options.snap_list.entries.len();
         let font = ui
             .style()
@@ -41948,11 +41995,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let move_size = [MOVE_BUTTON[0], row_height];
         let delete_size = [DELETE_BUTTON[0], row_height];
         let header_color = Self::appearance_window_text_color(ui);
-        egui::Grid::new("custom_snaps_list")
-            .num_columns(5)
-            .min_col_width(0.0)
-            .spacing([8.0, 6.0])
-            .show(ui, |ui| {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.allocate_exact_size(
                     egui::vec2(CHECK_WIDTH, row_height),
                     egui::Sense::hover(),
@@ -41969,90 +42015,112 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         egui::RichText::new("Order").size(12.0).color(header_color),
                     ),
                 );
-                ui.allocate_exact_size(
-                    egui::vec2(move_size[0], row_height),
-                    egui::Sense::hover(),
-                );
-                ui.allocate_exact_size(
-                    egui::vec2(delete_size[0], row_height),
-                    egui::Sense::hover(),
-                );
-                ui.end_row();
-
-                for index in 0..count {
-                    let entry = self.editor_options.snap_list.entries[index];
-                    let mut shown = !entry.hidden();
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(CHECK_WIDTH, row_height),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            if Self::options_checkbox(ui, &mut shown, "")
-                                .on_hover_text(
-                                    "Show this snap in View → Snap and with Left and Right.",
-                                )
-                                .changed()
-                            {
-                                self.editor_options.snap_list.entries[index]
-                                    .set_hidden(!shown);
-                                changed = true;
-                            }
-                        },
-                    );
-                    let name_color = if shown {
-                        Self::appearance_window_text_color(ui)
-                    } else {
-                        ui.visuals().weak_text_color()
-                    };
-                    ui.add_sized(
-                        [name_width, row_height],
-                        egui::Label::new(
-                            egui::RichText::new(entry_label(entry))
-                                .size(14.0)
-                                .color(name_color),
-                        ),
-                    );
-                    let up = Self::custom_snap_list_button(ui, index > 0, "Up", move_size)
-                        .on_hover_text("Move this snap up.");
-                    #[cfg(test)]
-                    Self::note_custom_snap_button_x(ui.ctx(), 0, up.rect.left());
-                    if up.clicked() {
-                        move_up = Some(index);
-                    }
-                    let down = Self::custom_snap_list_button(
-                        ui,
-                        index + 1 < count,
-                        "Down",
-                        move_size,
-                    )
-                    .on_hover_text("Move this snap down.");
-                    #[cfg(test)]
-                    Self::note_custom_snap_button_x(ui.ctx(), 1, down.rect.left());
-                    if down.clicked() {
-                        move_down = Some(index);
-                    }
-                    if let SnapListEntry::Custom { id, .. } = entry {
-                        let remove =
-                            Self::custom_snap_list_button(ui, true, "Delete", delete_size)
-                                .on_hover_text("Remove this custom snap.");
-                        #[cfg(test)]
-                        Self::note_custom_snap_button_x(ui.ctx(), 2, remove.rect.left());
-                        if remove.clicked() {
-                            delete = Some(id);
-                        }
-                    } else {
-                        ui.allocate_exact_size(
-                            egui::vec2(delete_size[0], row_height),
-                            egui::Sense::hover(),
-                        );
-                    }
-                    ui.end_row();
-                }
             });
+            for index in 0..count {
+                let entry = self.editor_options.snap_list.entries[index];
+                let drag_id = ui.id().with(("custom_snap_row", index));
+                let (_, dropped) =
+                    ui.dnd_drop_zone::<CustomSnapRowDrag, _>(egui::Frame::NONE, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            let mut shown = !entry.hidden();
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(CHECK_WIDTH, row_height),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    if Self::options_checkbox(ui, &mut shown, "")
+                                        .on_hover_text(
+                                            "Show this snap in View → Snap and with Left and Right.",
+                                        )
+                                        .changed()
+                                    {
+                                        self.editor_options.snap_list.entries[index]
+                                            .set_hidden(!shown);
+                                        changed = true;
+                                    }
+                                },
+                            );
+                            let name_color = if shown {
+                                Self::appearance_window_text_color(ui)
+                            } else {
+                                ui.visuals().weak_text_color()
+                            };
+                            let row_response = Self::custom_snap_row_label(
+                                ui,
+                                &entry_label(entry),
+                                name_color,
+                                [name_width, row_height],
+                            );
+                            Self::custom_snap_row_drag_payload(
+                                ui,
+                                drag_id,
+                                index,
+                                &row_response,
+                            );
+                            if row_response.hovered() && !ui.ctx().is_being_dragged(drag_id)
+                            {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                            }
+                            let up =
+                                Self::custom_snap_list_button(ui, index > 0, "Up", move_size)
+                                    .on_hover_text("Move this snap up.");
+                            #[cfg(test)]
+                            Self::note_custom_snap_button_x(ui.ctx(), 0, up.rect.left());
+                            if up.clicked() {
+                                move_up = Some(index);
+                            }
+                            let down = Self::custom_snap_list_button(
+                                ui,
+                                index + 1 < count,
+                                "Down",
+                                move_size,
+                            )
+                            .on_hover_text("Move this snap down.");
+                            #[cfg(test)]
+                            Self::note_custom_snap_button_x(ui.ctx(), 1, down.rect.left());
+                            if down.clicked() {
+                                move_down = Some(index);
+                            }
+                            if let SnapListEntry::Custom { id, .. } = entry {
+                                let remove = Self::custom_snap_list_button(
+                                    ui,
+                                    true,
+                                    "Delete",
+                                    delete_size,
+                                )
+                                .on_hover_text("Remove this custom snap.");
+                                #[cfg(test)]
+                                Self::note_custom_snap_button_x(
+                                    ui.ctx(),
+                                    2,
+                                    remove.rect.left(),
+                                );
+                                if remove.clicked() {
+                                    delete = Some(id);
+                                }
+                            } else {
+                                ui.allocate_exact_size(
+                                    egui::vec2(delete_size[0], row_height),
+                                    egui::Sense::hover(),
+                                );
+                            }
+                        });
+                    });
+                if let Some(from) = dropped.map(|payload| payload.0) {
+                    if from != index {
+                        reorder = Some((from, index));
+                    }
+                }
+            }
+        });
         if let Some(index) = move_up {
             changed |= self.editor_options.snap_list.move_entry(index, -1);
         }
         if let Some(index) = move_down {
             changed |= self.editor_options.snap_list.move_entry(index, 1);
+        }
+        if let Some((from, to)) = reorder {
+            changed |= self.editor_options.snap_list.reorder_entry(from, to);
         }
         if let Some(id) = delete {
             changed |= self.editor_options.snap_list.remove_custom(id);
