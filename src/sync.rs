@@ -1873,6 +1873,192 @@ impl SyncTrack {
         self.bpm_at_sample(self.sample_at_position(row as f64))
     }
 
+    /// Place a marker on `row` without moving later beats. The new marker keeps
+    /// the current tempo, so later BPM edits can start from that row.
+    pub fn insert_marker_at_row(&mut self, row: i64) -> bool {
+        self.invalidate_timing();
+        if self.markers.len() < 2 || self.sample_rate == 0 {
+            return false;
+        }
+        if self.markers.iter().any(|marker| marker.position_48 == row) {
+            return true;
+        }
+        let sample = self.sample_for_new_row(row);
+        let Some(sample) = self.unique_sample_for_row(row, sample) else {
+            return false;
+        };
+        self.markers.push(Marker {
+            sample,
+            position_48: row,
+            selected: false,
+            locked: false,
+        });
+        self.sort_and_validate();
+        self.markers.iter().any(|marker| marker.position_48 == row)
+    }
+
+    /// Change tempo from `row` until the next BPM change, then shift later beats
+    /// so they keep their distance from the end of that span.
+    pub fn set_bpm_from_row(&mut self, row: i64, bpm: f64) -> bool {
+        self.invalidate_timing();
+        if bpm <= 0.0 || self.markers.len() < 2 || self.sample_rate == 0 {
+            return false;
+        }
+        self.record_undo();
+        if !self.insert_marker_at_row(row) {
+            self.undo.pop();
+            return false;
+        }
+        let next_row = self
+            .timing_segments()
+            .into_iter()
+            .find(|segment| segment.row > row)
+            .map(|segment| segment.row);
+        self.retime_span_to_bpm(row, next_row, bpm);
+        true
+    }
+
+    /// Drop a BPM change so the previous tempo continues through that span.
+    /// The first BPM stays.
+    pub fn remove_bpm_change_at_row(&mut self, row: i64) -> bool {
+        self.invalidate_timing();
+        let segments = self.timing_segments();
+        let Some(index) = segments.iter().position(|segment| segment.row == row) else {
+            return false;
+        };
+        if index == 0 {
+            return false;
+        }
+        let previous = segments[index - 1];
+        let next_row = segments.get(index + 1).map(|segment| segment.row);
+        self.record_undo();
+        if !self.insert_marker_at_row(previous.row) {
+            self.undo.pop();
+            return false;
+        }
+        self.retime_span_to_bpm(previous.row, next_row, previous.bpm);
+        true
+    }
+
+    /// Move a BPM change to another row. The first BPM stays on its row.
+    pub fn move_bpm_change(&mut self, from_row: i64, to_row: i64) -> bool {
+        if from_row == to_row {
+            return true;
+        }
+        let segments = self.timing_segments();
+        let Some(index) = segments.iter().position(|segment| segment.row == from_row) else {
+            return false;
+        };
+        if index == 0 {
+            return false;
+        }
+        let bpm = segments[index].bpm;
+        if !self.remove_bpm_change_at_row(from_row) {
+            return false;
+        }
+        self.set_bpm_from_row(to_row, bpm)
+    }
+
+    fn sample_for_new_row(&self, row: i64) -> i64 {
+        let first = self.markers[0];
+        let last = *self.markers.last().unwrap();
+        if row > first.position_48 && row < last.position_48 {
+            return self.sample_at_position(row as f64);
+        }
+        if row <= first.position_48 {
+            let bpm = self
+                .bpm_between(&self.markers[0], &self.markers[1])
+                .max(1.0);
+            let beats = (row - first.position_48) as f64 / ROWS_PER_BEAT as f64;
+            return first.sample + (beats * 60.0 / bpm * self.sample_rate as f64).round() as i64;
+        }
+        let bpm = self
+            .bpm_between(&self.markers[self.markers.len() - 2], &last)
+            .max(1.0);
+        let beats = (row - last.position_48) as f64 / ROWS_PER_BEAT as f64;
+        last.sample + (beats * 60.0 / bpm * self.sample_rate as f64).round() as i64
+    }
+
+    fn unique_sample_for_row(&self, row: i64, sample: i64) -> Option<i64> {
+        let previous = self
+            .markers
+            .iter()
+            .rev()
+            .find(|marker| marker.position_48 < row);
+        let next = self.markers.iter().find(|marker| marker.position_48 > row);
+        let min_sample = previous.map(|marker| marker.sample + 1).unwrap_or(i64::MIN / 4);
+        let max_sample = next.map(|marker| marker.sample - 1).unwrap_or(i64::MAX / 4);
+        if min_sample > max_sample {
+            return None;
+        }
+        Some(sample.clamp(min_sample, max_sample))
+    }
+
+    fn sample_from_anchor(&self, anchor: &Marker, row: i64, bpm: f64) -> i64 {
+        let beats = (row - anchor.position_48) as f64 / ROWS_PER_BEAT as f64;
+        let musical = beats * 60.0 / bpm * self.sample_rate as f64;
+        let stops: f64 = self
+            .stops_in_interval(anchor.position_48, row)
+            .iter()
+            .map(|stop| stop.seconds)
+            .sum();
+        anchor.sample + (musical + stops * self.sample_rate as f64).round() as i64
+    }
+
+    fn retime_span_to_bpm(&mut self, start_row: i64, end_row: Option<i64>, bpm: f64) {
+        self.invalidate_timing();
+        let Some(start) = self
+            .markers
+            .iter()
+            .position(|marker| marker.position_48 == start_row)
+        else {
+            return;
+        };
+        let end = match end_row {
+            Some(row) => {
+                let _ = self.insert_marker_at_row(row);
+                match self
+                    .markers
+                    .iter()
+                    .position(|marker| marker.position_48 == row)
+                {
+                    Some(index) => index,
+                    None => return,
+                }
+            }
+            None => self.markers.len().saturating_sub(1),
+        };
+        if end <= start {
+            return;
+        }
+        let anchor = self.markers[start];
+        let end_sample_before = self.markers[end].sample;
+        let mut previous_sample = anchor.sample;
+        for index in (start + 1)..=end {
+            if self.markers[index].locked {
+                previous_sample = self.markers[index].sample;
+                continue;
+            }
+            let sample = self
+                .sample_from_anchor(&anchor, self.markers[index].position_48, bpm)
+                .max(previous_sample + 1);
+            self.markers[index].sample = sample;
+            previous_sample = sample;
+        }
+        let tail_delta = self.markers[end].sample - end_sample_before;
+        if tail_delta != 0 {
+            for marker in &mut self.markers[end + 1..] {
+                if !marker.locked {
+                    marker.sample = (marker.sample + tail_delta).max(previous_sample + 1);
+                    previous_sample = marker.sample;
+                } else {
+                    previous_sample = marker.sample;
+                }
+            }
+        }
+        self.sort_and_validate();
+    }
+
     pub fn apply_to_song(&self, song: &mut Song, remove_duplicate_bpms: bool) {
         song.offset_seconds = -self.gap_seconds();
         let mut by_row = BTreeMap::new();
@@ -2999,6 +3185,55 @@ mod tests {
         assert!((segments[1].bpm - 80.0).abs() < 0.01);
         assert_eq!(segments[2].row, ROWS_PER_BEAT);
         assert!((segments[2].bpm - 120.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn insert_marker_at_row_keeps_neighbor_samples() {
+        let mut track = track();
+        let before: Vec<(i64, i64)> = track
+            .markers
+            .iter()
+            .map(|marker| (marker.position_48, marker.sample))
+            .collect();
+        assert!(track.insert_marker_at_row(24));
+        assert!(track.markers.iter().any(|marker| marker.position_48 == 24));
+        for (row, sample) in before {
+            let marker = track
+                .markers
+                .iter()
+                .find(|marker| marker.position_48 == row)
+                .unwrap();
+            assert_eq!(marker.sample, sample);
+        }
+        let segments = track.timing_segments();
+        assert_eq!(segments.len(), 1);
+        assert!((segments[0].bpm - 120.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn set_bpm_from_row_retimes_until_the_next_change() {
+        let mut track = track();
+        let later_before = track.markers.last().unwrap().sample;
+        assert!(track.set_bpm_from_row(ROWS_PER_BEAT, 60.0));
+        let segments = track.timing_segments();
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].row, 0);
+        assert!((segments[0].bpm - 120.0).abs() < 0.05);
+        assert_eq!(segments[1].row, ROWS_PER_BEAT);
+        assert!((segments[1].bpm - 60.0).abs() < 0.05);
+        let change = track
+            .markers
+            .iter()
+            .find(|marker| marker.position_48 == ROWS_PER_BEAT)
+            .unwrap();
+        assert_eq!(change.sample, 24_000);
+        let later = track.markers.last().unwrap();
+        assert!(later.sample > later_before);
+        assert!(track.remove_bpm_change_at_row(ROWS_PER_BEAT));
+        let restored = track.timing_segments();
+        assert_eq!(restored.len(), 1);
+        assert!((restored[0].bpm - 120.0).abs() < 0.05);
+        assert!(!track.remove_bpm_change_at_row(0));
     }
 
     #[test]

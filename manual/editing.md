@@ -38,7 +38,7 @@ When more than one chart is open, **Edit → Copy to Open Chart** and **Move to 
 
 ## Patterns and requantize
 
-**Edit → Special → Create pattern from selected notes** saves the selection, including markers in that span, into the pattern library. **Tools → Pattern library** is where you browse and place them again.
+**Edit → Special → Create pattern from selected notes** saves the selection, including markers in that span, into the pattern library. BPM markers in the selection are stored as BPM changes. **Tools → Pattern library** is where you browse and place them again.
 
 **Requantize** (`Ctrl+Shift+R`) moves the selected notes onto the current snap and adds short BPM changes so they still land at the same moment in the music. The command under it does that only for the selected columns, and leaves the other columns on that row alone. A small mark stays on the chart. Click it to change or remove that requantize.
 

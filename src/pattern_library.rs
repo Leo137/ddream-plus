@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::chart_render::{matching_hold_end, matching_hold_start};
 use crate::input::KeyChord;
 use crate::model::{
-    Chart, DelaySegment, FakeRegion, LabelSegment, Note, NoteKind, ScrollSegment, SpeedSegment,
-    StopSegment, WarpSegment,
+    BpmSegment, Chart, DelaySegment, FakeRegion, LabelSegment, Note, NoteKind, ScrollSegment,
+    SpeedSegment, StopSegment, WarpSegment,
 };
 
 pub const PATTERN_DIR_NAME: &str = "patterns";
@@ -33,6 +33,16 @@ pub struct PatternFileV1 {
     /// X-Mod segments relative to the pattern's first beat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub xmod: Vec<PatternXmod>,
+    /// BPM changes relative to the pattern origin. These are ordinary tempo
+    /// changes, not a separate marker kind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bpms: Vec<PatternBpm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatternBpm {
+    pub row: i64,
+    pub bpm: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -254,7 +264,48 @@ pub fn pattern_from_layer_events(
         notes: cells,
         hotkey: None,
         xmod: Vec::new(),
+        bpms: Vec::new(),
     })
+}
+
+/// BPM changes inside `[origin, last]`, plus the tempo already in effect at `origin`.
+pub fn bpms_in_rows(origin: i64, last: i64, segments: &[BpmSegment]) -> Vec<PatternBpm> {
+    if segments.is_empty() || last < origin {
+        return Vec::new();
+    }
+    let mut sorted = segments.to_vec();
+    sorted.sort_by_key(|segment| segment.row);
+    let mut current = sorted[0];
+    for segment in &sorted {
+        if segment.row <= origin {
+            current = *segment;
+        } else {
+            break;
+        }
+    }
+    let mut out = vec![PatternBpm {
+        row: 0,
+        bpm: current.bpm,
+    }];
+    for segment in sorted {
+        if segment.row > origin && segment.row <= last {
+            out.push(PatternBpm {
+                row: segment.row - origin,
+                bpm: segment.bpm,
+            });
+        }
+    }
+    let mut collapsed = Vec::new();
+    for item in out {
+        if collapsed
+            .last()
+            .is_some_and(|previous: &PatternBpm| (previous.bpm - item.bpm).abs() <= 0.000_5)
+        {
+            continue;
+        }
+        collapsed.push(item);
+    }
+    collapsed
 }
 
 pub fn xmod_in_rows(
@@ -474,6 +525,9 @@ pub fn pattern_preview_span(pattern: &PatternFileV1) -> (i64, i64, usize) {
             consider(segment.row + (segment.a.round() as i64).max(1));
         }
     }
+    for bpm in &pattern.bpms {
+        consider(bpm.row);
+    }
     if min_row == i64::MAX {
         return (0, 0, pattern.lanes.max(1));
     }
@@ -522,6 +576,7 @@ mod tests {
             notes: Vec::new(),
             hotkey: Some(KeyChord::ctrl("P")),
             xmod: Vec::new(),
+            bpms: Vec::new(),
         };
         let json = pattern_to_json(&pattern).unwrap();
         let parsed: PatternFileV1 = serde_json::from_str(&json).unwrap();
@@ -557,10 +612,62 @@ mod tests {
                 },
             ],
             xmod: Vec::new(),
+            bpms: Vec::new(),
         };
         let map = notes_btree_from_pattern(&pattern).unwrap();
         assert!(map.contains_key(&0));
         assert!(map.contains_key(&(240 - 192)));
         assert!(map.contains_key(&(288 - 192)));
+    }
+
+    #[test]
+    fn bpms_in_rows_keep_the_tempo_at_the_origin() {
+        let segments = [
+            BpmSegment { row: 0, bpm: 120.0 },
+            BpmSegment {
+                row: 96,
+                bpm: 180.0,
+            },
+            BpmSegment {
+                row: 192,
+                bpm: 90.0,
+            },
+        ];
+        let saved = bpms_in_rows(48, 192, &segments);
+        assert_eq!(
+            saved,
+            vec![
+                PatternBpm {
+                    row: 0,
+                    bpm: 120.0
+                },
+                PatternBpm {
+                    row: 48,
+                    bpm: 180.0
+                },
+                PatternBpm {
+                    row: 144,
+                    bpm: 90.0
+                },
+            ]
+        );
+        let json = pattern_to_json(&PatternFileV1 {
+            format: FORMAT_ID.to_owned(),
+            version: FORMAT_VERSION,
+            step_type: "dance-single".to_owned(),
+            lanes: 4,
+            notes: Vec::new(),
+            hotkey: None,
+            xmod: Vec::new(),
+            bpms: saved.clone(),
+        })
+        .unwrap();
+        let parsed: PatternFileV1 = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.bpms, saved);
+        let legacy: PatternFileV1 = serde_json::from_str(
+            r#"{"format":"ddream-pattern","version":1,"step_type":"dance-single","lanes":4,"notes":[]}"#,
+        )
+        .unwrap();
+        assert!(legacy.bpms.is_empty());
     }
 }

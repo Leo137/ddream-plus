@@ -42,6 +42,16 @@ A speed is the same kind of change, but it eases into the new speed over some be
 
 A label is a name on a beat, for you. It does not change how the chart plays.
 
+## BPM markers
+
+**View → BPM markers** draws tempo changes on the left of the notefield, in their own color. The layer starts off. It shows the first BPM and every later row where the tempo actually changes.
+
+The marks follow the chart on screen: the song clock, or that difficulty's own timing if it has one.
+
+Click a mark to open the BPM change window. **Edit → X-Mod → Add BPM change at current position** places one at the cursor. You can select, cut, copy, and paste these marks the same way as scrolls and speeds. A saved pattern stores them as BPM changes.
+
+**Tools → Remove redundant bpm changes** drops any BPM change that is the same tempo as the one before it. It cleans the song BPM list, and the open difficulty as well when that chart has its own timing.
+
 ## Backgrounds
 
 **Edit → Special → Insert BGAnimation** places a background change at the cursor. The song background layer shows it. A movie starts when its own change is reached.

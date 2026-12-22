@@ -1488,6 +1488,9 @@ struct XModAppearance {
     label_background: [u8; 4],
     label_text: [u8; 4],
     label_text_size: f32,
+    bpm_background: [u8; 4],
+    bpm_text: [u8; 4],
+    bpm_text_size: f32,
 }
 
 impl Default for XModAppearance {
@@ -1505,6 +1508,9 @@ impl Default for XModAppearance {
             label_background: [32, 28, 20, 180],
             label_text: [255, 214, 140, 255],
             label_text_size: 12.0,
+            bpm_background: [12, 28, 36, 180],
+            bpm_text: [96, 220, 255, 255],
+            bpm_text_size: 12.0,
         }
     }
 }
@@ -3707,6 +3713,8 @@ struct ViewPreferences {
     show_wave_layer: bool,
     show_beat_layer: bool,
     show_pause_layer: bool,
+    #[serde(default)]
+    show_bpm_markers: bool,
     show_arrow_layer: bool,
     show_status_layer: bool,
     show_song_background_layer: bool,
@@ -3745,6 +3753,7 @@ impl Default for ViewPreferences {
             show_wave_layer: true,
             show_beat_layer: true,
             show_pause_layer: true,
+            show_bpm_markers: false,
             show_arrow_layer: true,
             show_status_layer: true,
             show_song_background_layer: true,
@@ -4792,6 +4801,8 @@ struct Preferences {
     show_beat_layer: bool,
     #[serde(default = "default_true")]
     show_pause_layer: bool,
+    #[serde(default)]
+    show_bpm_markers: bool,
     #[serde(default = "default_true")]
     show_arrow_layer: bool,
     #[serde(default = "default_true")]
@@ -4926,6 +4937,7 @@ impl Preferences {
             show_wave_layer: true,
             show_beat_layer: true,
             show_pause_layer: true,
+            show_bpm_markers: false,
             show_arrow_layer: true,
             show_status_layer: true,
             show_song_background_layer: true,
@@ -5015,6 +5027,7 @@ impl Preferences {
         self.show_wave_layer = other.show_wave_layer;
         self.show_beat_layer = other.show_beat_layer;
         self.show_pause_layer = other.show_pause_layer;
+        self.show_bpm_markers = other.show_bpm_markers;
         self.show_arrow_layer = other.show_arrow_layer;
         self.show_status_layer = other.show_status_layer;
         self.show_song_background_layer = other.show_song_background_layer;
@@ -6016,6 +6029,7 @@ enum TimingSel {
     Speed,
     Label,
     Bg,
+    Bpm,
 }
 
 impl TimingSel {
@@ -6029,7 +6043,10 @@ impl TimingSel {
 
     /// The small text chips: scroll, speed, and labels.
     fn is_chip(self) -> bool {
-        matches!(self, TimingSel::Scroll | TimingSel::Speed | TimingSel::Label)
+        matches!(
+            self,
+            TimingSel::Scroll | TimingSel::Speed | TimingSel::Label | TimingSel::Bpm
+        )
     }
 }
 
@@ -6042,6 +6059,7 @@ struct TimingClipboardItem {
     ratio: f64,
     ease: f64,
     unit_seconds: bool,
+    bpm: f64,
     text: String,
     rate: f64,
     cross_fade: bool,
@@ -6101,6 +6119,26 @@ struct XmodDialog {
     ease: f64,
     unit_seconds: bool,
     text: String,
+}
+
+#[derive(Clone, Debug)]
+struct BpmDialog {
+    index: usize,
+    row: i64,
+    creating: bool,
+    anchor: Pos2,
+    reposition: bool,
+    start_beat: f64,
+    bpm: f64,
+}
+
+struct BpmDrag {
+    index: usize,
+    original_row: i64,
+    current_row: i64,
+    origin_row: i64,
+    bpm: f64,
+    before: Option<ChartEditState>,
 }
 
 #[derive(Clone, Debug)]
@@ -6768,6 +6806,7 @@ impl HotkeyGroup {
                 Action::ToggleWaveLayer,
                 Action::ToggleBeatLayer,
                 Action::TogglePauseLayer,
+                Action::ToggleBpmMarkers,
                 Action::ToggleArrowLayer,
                 Action::ToggleStatusLayer,
                 Action::ToggleSongBackground,
@@ -6811,6 +6850,7 @@ impl HotkeyGroup {
                 Action::AddScroll,
                 Action::AddSpeed,
                 Action::AddLabel,
+                Action::AddBpm,
             ],
             Self::Playlist => &[
                 Action::PlaylistPreviousSong,
@@ -7090,8 +7130,10 @@ pub struct EditorApp {
     /// Song time of each scroll, speed, and label. Rebuilt when timing changes.
     xmod_sample_cache: std::cell::RefCell<XmodSampleCache>,
     pause_dialog: Option<PauseDialog>,
+    bpm_dialog: Option<BpmDialog>,
+    bpm_drag: Option<BpmDrag>,
     /// Last on-screen corner of each marker window. Forgotten when the editor exits.
-    marker_dialog_pos: [Option<Pos2>; 9],
+    marker_dialog_pos: [Option<Pos2>; 10],
     /// A click that selected a pause this frame. The dialog stays open.
     pause_click_keeps_dialog: bool,
     note_drag: Option<NoteDrag>,
@@ -7128,6 +7170,7 @@ pub struct EditorApp {
     show_wave_layer: bool,
     show_beat_layer: bool,
     show_pause_layer: bool,
+    show_bpm_markers: bool,
     show_arrow_layer: bool,
     show_status_layer: bool,
     show_file_tabs: bool,
@@ -7828,7 +7871,9 @@ impl EditorApp {
             xmod_galley_cache: std::cell::RefCell::new(HashMap::new()),
             xmod_sample_cache: std::cell::RefCell::new(XmodSampleCache::default()),
             pause_dialog: None,
-            marker_dialog_pos: [None; 9],
+            bpm_dialog: None,
+            bpm_drag: None,
+            marker_dialog_pos: [None; 10],
             pause_click_keeps_dialog: false,
             note_drag: None,
             note_clipboard: Vec::new(),
@@ -7855,6 +7900,7 @@ impl EditorApp {
             show_wave_layer: view.show_wave_layer,
             show_beat_layer: view.show_beat_layer,
             show_pause_layer: view.show_pause_layer,
+            show_bpm_markers: view.show_bpm_markers,
             show_arrow_layer: view.show_arrow_layer,
             show_status_layer: view.show_status_layer,
             show_file_tabs: view.show_file_tabs,
@@ -8788,6 +8834,7 @@ impl EditorApp {
             show_wave_layer: self.show_wave_layer,
             show_beat_layer: self.show_beat_layer,
             show_pause_layer: self.show_pause_layer,
+            show_bpm_markers: self.show_bpm_markers,
             show_arrow_layer: self.show_arrow_layer,
             show_status_layer: self.show_status_layer,
             show_song_background_layer: self.show_song_background_layer,
@@ -8941,6 +8988,7 @@ impl EditorApp {
             "show_wave_layer",
             "show_beat_layer",
             "show_pause_layer",
+            "show_bpm_markers",
             "show_arrow_layer",
             "show_status_layer",
             "show_song_background_layer",
@@ -9144,6 +9192,7 @@ impl EditorApp {
         self.show_wave_layer = preferences.show_wave_layer;
         self.show_beat_layer = preferences.show_beat_layer;
         self.show_pause_layer = preferences.show_pause_layer;
+        self.show_bpm_markers = preferences.show_bpm_markers;
         self.show_arrow_layer = preferences.show_arrow_layer;
         self.show_status_layer = preferences.show_status_layer;
         self.show_song_background_layer = preferences.show_song_background_layer;
@@ -9155,6 +9204,7 @@ impl EditorApp {
         preferences.show_wave_layer = self.show_wave_layer;
         preferences.show_beat_layer = self.show_beat_layer;
         preferences.show_pause_layer = self.show_pause_layer;
+        preferences.show_bpm_markers = self.show_bpm_markers;
         preferences.show_arrow_layer = self.show_arrow_layer;
         preferences.show_status_layer = self.show_status_layer;
         preferences.show_song_background_layer = self.show_song_background_layer;
@@ -12016,6 +12066,7 @@ impl EditorApp {
             TimingSel::Speed => 5,
             TimingSel::Label => 6,
             TimingSel::Bg => 7,
+            TimingSel::Bpm => 9,
         }
     }
 
@@ -12203,6 +12254,707 @@ impl EditorApp {
         }
         self.dirty = true;
         self.commit_song_edit(before, Some("Label added.".to_owned()), None);
+    }
+
+    fn format_bpm_marker(bpm: f64) -> String {
+        if (bpm - bpm.round()).abs() < 0.000_5 {
+            format!("{}", bpm.round() as i64)
+        } else {
+            let text = format!("{bpm:.3}");
+            text.trim_end_matches('0').trim_end_matches('.').to_owned()
+        }
+    }
+
+    fn pattern_has_timing(pattern: &PatternFileV1) -> bool {
+        !pattern.xmod.is_empty() || !pattern.bpms.is_empty()
+    }
+
+    fn active_bpm_segments(&self) -> Vec<BpmSegment> {
+        let mut hold = None;
+        self.row_clock(self.timing_chart_index(), &mut hold)
+            .map(SyncTrack::timing_segments)
+            .unwrap_or_default()
+    }
+
+    fn write_split_clock(&mut self, chart_index: usize, track: &SyncTrack) {
+        let Some(timing) = self
+            .document
+            .as_mut()
+            .and_then(|document| document.song.charts.get_mut(chart_index))
+            .and_then(|chart| chart.split_timing.as_mut())
+        else {
+            return;
+        };
+        let segments = track.timing_segments();
+        if !segments.is_empty() {
+            timing.bpms = segments;
+            let rate = track.sample_rate.max(1) as f64;
+            timing.offset_seconds = -(track.sample_at_position(0.0) as f64 / rate);
+        }
+        timing.stops = track.stops().to_vec();
+        *self.split_clock.borrow_mut() = None;
+    }
+
+    fn mutate_active_clock(&mut self, edit: impl FnOnce(&mut SyncTrack) -> bool) -> bool {
+        let chart_index = self.timing_chart_index();
+        if let Some(index) = chart_index {
+            if self.level_sync_chart == Some(index) && self.level_sync_track.is_some() {
+                let changed = self
+                    .level_sync_track
+                    .as_mut()
+                    .is_some_and(|track| edit(track));
+                if changed {
+                    self.flush_level_sync_track();
+                }
+                return changed;
+            }
+            if self.chart_has_split_timing(index) {
+                let Some(mut track) = self.chart_row_clock(index) else {
+                    return false;
+                };
+                let changed = edit(&mut track);
+                if changed {
+                    self.write_split_clock(index, &track);
+                    if self.level_sync_chart == Some(index) {
+                        self.reload_level_sync_track();
+                    }
+                }
+                return changed;
+            }
+        }
+        let Some(track) = self.sync_track.as_mut() else {
+            return false;
+        };
+        let changed = edit(track);
+        if changed {
+            self.commit_song_sync_edit();
+        }
+        changed
+    }
+
+    fn apply_bpm_change_at(&mut self, row: i64, bpm: f64) -> bool {
+        self.mutate_active_clock(|track| track.set_bpm_from_row(row, bpm))
+    }
+
+    fn remove_bpm_change_at(&mut self, row: i64) -> bool {
+        self.mutate_active_clock(|track| track.remove_bpm_change_at_row(row))
+    }
+
+    fn move_bpm_change_to(&mut self, from_row: i64, to_row: i64) -> bool {
+        self.mutate_active_clock(|track| track.move_bpm_change(from_row, to_row))
+    }
+
+    fn add_bpm_at_cursor(&mut self) {
+        let Some(row) = self.cursor_xmod_row() else {
+            self.notify("Open a song before adding a BPM change.".to_owned());
+            return;
+        };
+        if !self.show_bpm_markers {
+            self.show_bpm_markers = true;
+        }
+        let segments = self.active_bpm_segments();
+        if let Some(index) = segments.iter().position(|segment| segment.row == row) {
+            self.open_bpm_dialog(index, Pos2::new(80.0, 80.0));
+            return;
+        }
+        let bpm = {
+            let mut hold = None;
+            self.row_clock(self.timing_chart_index(), &mut hold)
+                .map(|track| track.bpm_at_row(row).max(1.0))
+                .unwrap_or(120.0)
+        };
+        self.open_bpm_draft(row, bpm, Pos2::new(80.0, 80.0));
+    }
+
+    fn open_bpm_dialog(&mut self, index: usize, mut anchor: Pos2) {
+        if let Some(pos) = self.remembered_marker_pos(Self::marker_dialog_slot(TimingSel::Bpm)) {
+            anchor = pos;
+        }
+        let Some(segment) = self.active_bpm_segments().get(index).copied() else {
+            return;
+        };
+        self.bpm_dialog = Some(BpmDialog {
+            index,
+            row: segment.row,
+            creating: false,
+            anchor,
+            reposition: true,
+            start_beat: Self::row_beat(segment.row),
+            bpm: segment.bpm,
+        });
+        self.xmod_dialog = None;
+        self.pause_dialog = None;
+    }
+
+    fn open_bpm_draft(&mut self, row: i64, bpm: f64, mut anchor: Pos2) {
+        if let Some(pos) = self.remembered_marker_pos(Self::marker_dialog_slot(TimingSel::Bpm)) {
+            anchor = pos;
+        }
+        self.bpm_dialog = Some(BpmDialog {
+            index: usize::MAX,
+            row,
+            creating: true,
+            anchor,
+            reposition: true,
+            start_beat: Self::row_beat(row),
+            bpm,
+        });
+        self.xmod_dialog = None;
+        self.pause_dialog = None;
+    }
+
+    fn apply_bpm_dialog(&mut self, dialog: &BpmDialog) {
+        if dialog.bpm <= 0.0 {
+            return;
+        }
+        let new_row = Self::beat_row(dialog.start_beat);
+        let before = self.begin_song_edit();
+        let changed = if dialog.creating {
+            self.apply_bpm_change_at(new_row, dialog.bpm)
+        } else if new_row != dialog.row && dialog.index != 0 {
+            self.move_bpm_change_to(dialog.row, new_row)
+                && self.apply_bpm_change_at(new_row, dialog.bpm)
+        } else {
+            self.apply_bpm_change_at(dialog.row, dialog.bpm)
+        };
+        if changed {
+            self.dirty = true;
+            self.commit_song_edit(before, Some("BPM change edited.".to_owned()), None);
+        }
+    }
+
+    fn delete_bpm_dialog(&mut self, dialog: &BpmDialog) {
+        if dialog.creating || dialog.index == 0 {
+            self.bpm_dialog = None;
+            return;
+        }
+        let before = self.begin_song_edit();
+        if self.remove_bpm_change_at(dialog.row) {
+            self.dirty = true;
+            self.selected_timing
+                .retain(|(kind, _)| *kind != TimingSel::Bpm);
+            self.commit_song_edit(before, Some("BPM change deleted.".to_owned()), None);
+        }
+        self.bpm_dialog = None;
+    }
+
+    fn copy_bpm_dialog(&mut self, dialog: &BpmDialog) {
+        self.timing_clipboard = vec![TimingClipboardItem {
+            kind: TimingSel::Bpm,
+            relative_row: 0,
+            seconds: 0.0,
+            length_rows: 0,
+            ratio: 1.0,
+            ease: 0.0,
+            unit_seconds: false,
+            bpm: dialog.bpm,
+            text: String::new(),
+            rate: 1.0,
+            cross_fade: false,
+            stretch_rewind: false,
+            stretch_no_loop: false,
+            effect: String::new(),
+            file2: String::new(),
+            transition: String::new(),
+            color1: String::new(),
+            color2: String::new(),
+        }];
+        self.note_clipboard.clear();
+        self.notify("Copied 1 marker".to_owned());
+    }
+
+    fn bpm_chip_placements(
+        &self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        start: i64,
+        span: i64,
+        chart_index: Option<usize>,
+    ) -> Vec<(usize, i64, egui::Rect, Pos2, std::sync::Arc<egui::Galley>, Color32, Color32)> {
+        if !self.show_bpm_markers {
+            return Vec::new();
+        }
+        let mut hold = None;
+        let Some(track) = self.row_clock(chart_index.or(self.timing_chart_index()), &mut hold)
+        else {
+            return Vec::new();
+        };
+        let colors = self.appearance().xmod.clone();
+        let text_color = Self::rgba(colors.bpm_text);
+        let background = Self::rgba(colors.bpm_background);
+        let text_size = colors.bpm_text_size;
+        let pad = 2.0;
+        let mut placed = Vec::new();
+        for (index, segment) in track.timing_segments().into_iter().enumerate() {
+            let sample = track.sample_at_position(segment.row as f64);
+            let y = Self::marker_screen_y(rect, sample, start, span, self.reverse_scroll);
+            if y < rect.top() - 64.0 || y > rect.bottom() + 64.0 {
+                continue;
+            }
+            let text = Self::format_bpm_marker(segment.bpm);
+            let galley = ctx.fonts(|fonts| {
+                Self::layout_ellipsized(
+                    fonts,
+                    &text,
+                    egui::FontId::proportional(text_size),
+                    text_color,
+                    f32::MAX,
+                )
+            });
+            let size = galley.size();
+            let origin = Pos2::new(rect.left() + 4.0 + pad, y - size.y * 0.5);
+            let chip_rect = egui::Rect::from_min_size(origin, size).expand(pad);
+            placed.push((
+                index,
+                segment.row,
+                chip_rect,
+                origin,
+                galley,
+                text_color,
+                background,
+            ));
+        }
+        placed
+    }
+
+    fn draw_bpm_markers(
+        &self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        start: i64,
+        span: i64,
+        chart_index: Option<usize>,
+    ) {
+        if !self.show_bpm_markers {
+            return;
+        }
+        let own_timing = chart_index == self.timing_chart_index()
+            || (chart_index.is_none() && self.timing_chart_index().is_none());
+        for (index, _row, chip_rect, origin, galley, text_color, background) in
+            self.bpm_chip_placements(painter.ctx(), rect, start, span, chart_index)
+        {
+            if chip_rect.bottom() < rect.top() || chip_rect.top() > rect.bottom() {
+                continue;
+            }
+            painter.rect_filled(chip_rect, 2.0, background);
+            painter.galley(origin, galley, text_color);
+            if own_timing && self.timing_is_selected(TimingSel::Bpm, index) {
+                painter.rect_stroke(
+                    chip_rect,
+                    2.0,
+                    Stroke::new(2.0, Color32::WHITE),
+                    egui::StrokeKind::Outside,
+                );
+            }
+        }
+    }
+
+    fn bpm_hit_at(
+        &self,
+        ctx: &egui::Context,
+        guide: egui::Rect,
+        view_start: i64,
+        span: i64,
+        position: Pos2,
+        chart_index: Option<usize>,
+    ) -> Option<(usize, i64, Pos2)> {
+        for (index, row, chip_rect, _, _, _, _) in
+            self.bpm_chip_placements(ctx, guide, view_start, span, chart_index)
+        {
+            if chip_rect.expand(6.0).contains(position) {
+                return Some((index, row, chip_rect.center()));
+            }
+        }
+        None
+    }
+
+    fn handle_bpm_pointer(
+        &mut self,
+        response: &egui::Response,
+        pane: egui::Rect,
+        guide: egui::Rect,
+        view_start: i64,
+        span: i64,
+        chart_index: Option<usize>,
+        enabled: bool,
+    ) -> bool {
+        if !self.show_bpm_markers {
+            if self.bpm_drag.is_some() {
+                self.finish_bpm_drag();
+            }
+            return false;
+        }
+        if self.bpm_drag.is_some() {
+            response.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            if response.dragged() || response.ctx.input(|input| input.pointer.primary_down()) {
+                if let Some(position) = Self::pointer_for_edge_drag(response) {
+                    self.update_bpm_drag(guide, view_start, span, position);
+                }
+            }
+            if response.drag_stopped() || !response.ctx.input(|input| input.pointer.primary_down())
+            {
+                self.finish_bpm_drag();
+            }
+            return true;
+        }
+        if !enabled {
+            return false;
+        }
+        let Some(position) = response
+            .interact_pointer_pos()
+            .or(response.hover_pos())
+            .filter(|position| pane.contains(*position))
+        else {
+            return false;
+        };
+        let Some((index, row, anchor)) =
+            self.bpm_hit_at(&response.ctx, guide, view_start, span, position, chart_index)
+        else {
+            return false;
+        };
+        if index != 0 && self.editor_options.drag_notes_with_mouse {
+            response.ctx.set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        if index != 0 && response.drag_started_by(PointerButton::Primary) {
+            let origin_row = self
+                .view_row_at_y(guide, position.y, view_start, span)
+                .unwrap_or(row);
+            self.bpm_drag = Some(BpmDrag {
+                index,
+                original_row: row,
+                current_row: row,
+                origin_row,
+                bpm: self
+                    .active_bpm_segments()
+                    .get(index)
+                    .map(|segment| segment.bpm)
+                    .unwrap_or(120.0),
+                before: self.begin_song_edit(),
+            });
+            if response.drag_stopped() {
+                self.finish_bpm_drag();
+            }
+            return true;
+        }
+        if response.clicked_by(PointerButton::Primary) {
+            let additive = response.ctx.input(|input| input.modifiers.ctrl);
+            self.toggle_timing_selection((TimingSel::Bpm, index), additive);
+            self.open_bpm_dialog(index, anchor);
+            return true;
+        }
+        response.hovered()
+    }
+
+    fn update_bpm_drag(&mut self, guide: egui::Rect, view_start: i64, span: i64, position: Pos2) {
+        let Some(drag) = self.bpm_drag.as_ref() else {
+            return;
+        };
+        let original_row = drag.original_row;
+        let current_row = drag.current_row;
+        let origin_row = drag.origin_row;
+        let Some(now_row) = self.view_row_at_y(guide, position.y, view_start, span) else {
+            return;
+        };
+        let dest = original_row + (now_row - origin_row);
+        if dest != current_row && self.move_bpm_change_to(current_row, dest) {
+            if let Some(drag) = self.bpm_drag.as_mut() {
+                drag.current_row = dest;
+            }
+        }
+    }
+
+    fn finish_bpm_drag(&mut self) {
+        let Some(drag) = self.bpm_drag.take() else {
+            return;
+        };
+        self.dirty = true;
+        self.commit_song_edit(drag.before, Some("Moved BPM change.".to_owned()), None);
+    }
+
+    fn draw_bpm_dialog(&mut self, ctx: &egui::Context) {
+        if !self.show_bpm_markers {
+            self.bpm_dialog = None;
+            return;
+        }
+        let Some(mut dialog) = self.bpm_dialog.take() else {
+            return;
+        };
+        if !dialog.creating {
+            if let Some(segment) = self.active_bpm_segments().get(dialog.index) {
+                if self.bpm_drag.is_none() {
+                    dialog.row = segment.row;
+                    dialog.bpm = segment.bpm;
+                    dialog.start_beat = Self::row_beat(segment.row);
+                }
+            } else if self.bpm_drag.is_none() {
+                return;
+            }
+        }
+        let mut open = true;
+        let mut apply = false;
+        let mut delete = false;
+        let mut copy = false;
+        let reposition = std::mem::replace(&mut dialog.reposition, false);
+        let anchor = dialog.anchor;
+        let program = self.editor_options.appearance.program.clone();
+        let snap_label = self.pause_dialog_snap_label();
+        let snap_beats = self
+            .active_snap_value()
+            .map(snap_length_beats)
+            .unwrap_or(1.0 / ROWS_PER_BEAT as f64);
+        let shift = ctx.input(|input| input.modifiers.shift);
+        let screen = ctx.screen_rect().size();
+        const FIELD_H: f32 = 28.0;
+        let mut start_beat_changed = false;
+        let mut start_beat_nudged = false;
+        let mut window = egui::Window::new("BPM change")
+            .id(egui::Id::new("bpm_dialog"))
+            .order(egui::Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .scroll(false)
+            .default_size([400.0, 200.0])
+            .max_size([(screen.x - 24.0).max(400.0), (screen.y - 24.0).max(200.0)])
+            .default_pos(anchor);
+        if reposition {
+            window = window.current_pos(anchor);
+        }
+        let shown = window.open(&mut open).show(ctx, |ui| {
+            self.use_program_button_text(ui);
+            ui.add_space(4.0);
+            let ms_beats = self.xmod_ms_in_beats(Self::beat_row(dialog.start_beat), 100.0);
+            let first = !dialog.creating && dialog.index == 0;
+            if first {
+                ui.label(format!("Start  {:.3} beats", dialog.start_beat));
+            } else {
+                Self::xmod_beat_row(
+                    ui,
+                    &program,
+                    "Start",
+                    &mut dialog.start_beat,
+                    " beats",
+                    &snap_label,
+                    snap_beats,
+                    ms_beats,
+                    shift,
+                    0.0,
+                    &mut start_beat_nudged,
+                    &mut start_beat_changed,
+                );
+            }
+            ui.horizontal(|ui| {
+                ui.label("BPM");
+                let edited = ui.add(
+                    egui::DragValue::new(&mut dialog.bpm)
+                        .range(1.0..=100_000.0)
+                        .speed(0.2)
+                        .max_decimals(3),
+                );
+                apply |= edited.changed();
+            });
+            ui.add_space(8.0);
+            let gap = ui.spacing().item_spacing.x;
+            let button_w = ((ui.available_width() - gap) * 0.5).max(0.0);
+            ui.horizontal(|ui| {
+                let copy_button = ui.add_sized(
+                    [button_w, FIELD_H],
+                    egui::Button::new("Copy").min_size(egui::vec2(button_w, FIELD_H)),
+                );
+                if copy_button.clicked() {
+                    copy = true;
+                }
+                copy_button.on_hover_text("Copy this BPM change to paste at the cursor");
+                let delete_button = ui.add_enabled(
+                    !first,
+                    egui::Button::new("Delete").min_size(egui::vec2(button_w, FIELD_H)),
+                );
+                if delete_button.clicked() {
+                    delete = true;
+                }
+                delete_button.on_hover_text("Delete this BPM change");
+            });
+        });
+        dialog.start_beat = dialog.start_beat.max(0.0);
+        apply |= start_beat_changed || start_beat_nudged;
+        if let Some(inner) = shown.as_ref() {
+            self.remember_marker_pos(
+                Self::marker_dialog_slot(TimingSel::Bpm),
+                inner.response.rect.left_top(),
+            );
+        }
+        if copy {
+            self.copy_bpm_dialog(&dialog);
+        }
+        if delete {
+            self.delete_bpm_dialog(&dialog);
+            return;
+        }
+        if apply {
+            self.apply_bpm_dialog(&dialog);
+            let row = Self::beat_row(dialog.start_beat);
+            if let Some(index) = self
+                .active_bpm_segments()
+                .iter()
+                .position(|segment| segment.row == row)
+            {
+                dialog.index = index;
+                dialog.row = row;
+                dialog.creating = false;
+                dialog.bpm = self.active_bpm_segments()[index].bpm;
+                dialog.start_beat = Self::row_beat(row);
+            }
+        }
+        if open {
+            self.bpm_dialog = Some(dialog);
+        }
+    }
+
+    fn remove_redundant_bpm_changes(&mut self) {
+        if self.document.is_none() {
+            self.notify("Open a song first.".to_owned());
+            return;
+        }
+        let before = self.begin_song_edit();
+        let chart_index = self.focused_chart_index().or(self.timing_chart_index());
+        let mut removed = 0usize;
+        if let Some(document) = self.document.as_mut() {
+            let before_len = document.song.bpms.len();
+            document.song.bpms = crate::model::collapse_duplicate_bpms(&document.song.bpms);
+            removed += before_len.saturating_sub(document.song.bpms.len());
+            if let Some(index) = chart_index {
+                if let Some(timing) = document
+                    .song
+                    .charts
+                    .get_mut(index)
+                    .and_then(|chart| chart.split_timing.as_mut())
+                {
+                    let split_before = timing.bpms.len();
+                    timing.bpms = crate::model::collapse_duplicate_bpms(&timing.bpms);
+                    removed += split_before.saturating_sub(timing.bpms.len());
+                }
+            }
+        }
+        *self.split_clock.borrow_mut() = None;
+        if self.level_sync_chart.is_some() {
+            self.reload_level_sync_track();
+        }
+        if removed == 0 {
+            self.notify("No redundant BPM changes.".to_owned());
+            return;
+        }
+        self.dirty = true;
+        let label = if removed == 1 {
+            "Removed 1 redundant BPM change.".to_owned()
+        } else {
+            format!("Removed {removed} redundant BPM changes.")
+        };
+        self.commit_song_edit(before, Some(label), None);
+    }
+
+    fn attach_pattern_bpms(
+        &self,
+        pattern: &mut PatternFileV1,
+        events: &std::collections::BTreeSet<(i64, usize)>,
+        region: Option<(i64, i64)>,
+    ) {
+        let segments = self.active_bpm_segments();
+        let mut timing_rows = Vec::new();
+        for &(kind, index) in &self.selected_timing {
+            if kind == TimingSel::Bpm {
+                if let Some(segment) = segments.get(index) {
+                    timing_rows.push(segment.row);
+                }
+            }
+        }
+        let (origin, last) = if let Some((begin, end)) = region {
+            (begin.min(end), begin.max(end))
+        } else {
+            let note_rows = events.iter().map(|(row, _)| *row);
+            let extra_rows = self.selected_timing.iter().filter_map(|(kind, index)| {
+                if *kind == TimingSel::Bpm {
+                    segments.get(*index).map(|segment| segment.row)
+                } else {
+                    None
+                }
+            });
+            let Some(origin) = note_rows
+                .clone()
+                .chain(timing_rows.iter().copied())
+                .chain(extra_rows)
+                .min()
+            else {
+                return;
+            };
+            let last = events
+                .iter()
+                .map(|(row, _)| *row)
+                .chain(timing_rows.iter().copied())
+                .max()
+                .unwrap_or(origin);
+            (origin, last)
+        };
+        let mut bpms = pattern_lib::bpms_in_rows(origin, last, &segments);
+        if region.is_none() {
+            if timing_rows.is_empty() {
+                bpms.clear();
+            } else {
+                let chosen: BTreeSet<i64> = timing_rows.into_iter().collect();
+                bpms.retain(|segment| segment.row == 0 || chosen.contains(&(origin + segment.row)));
+            }
+        }
+        pattern.bpms = bpms;
+    }
+
+    fn place_pattern_bpms(&mut self, pattern: &PatternFileV1, anchor_row: i64) {
+        if pattern.bpms.is_empty() {
+            return;
+        }
+        let last = pattern
+            .bpms
+            .iter()
+            .map(|segment| segment.row)
+            .max()
+            .unwrap_or(0);
+        let existing = self.active_bpm_segments();
+        let first_row = existing.first().map(|segment| segment.row);
+        let mut remove_rows: Vec<i64> = existing
+            .iter()
+            .filter(|segment| {
+                segment.row > anchor_row
+                    && segment.row <= anchor_row + last
+                    && Some(segment.row) != first_row
+            })
+            .map(|segment| segment.row)
+            .collect();
+        remove_rows.sort_unstable();
+        remove_rows.reverse();
+        for row in remove_rows {
+            let _ = self.remove_bpm_change_at(row);
+        }
+        let mut placed = pattern.bpms.clone();
+        placed.sort_by_key(|segment| segment.row);
+        for segment in placed {
+            let _ = self.apply_bpm_change_at(anchor_row + segment.row, segment.bpm);
+        }
+    }
+
+    fn clear_bpm_changes_in_row_span(&mut self, min_row: i64, max_row: i64) {
+        let existing = self.active_bpm_segments();
+        let first_row = existing.first().map(|segment| segment.row);
+        let mut rows: Vec<i64> = existing
+            .iter()
+            .filter(|segment| {
+                segment.row >= min_row
+                    && segment.row <= max_row
+                    && Some(segment.row) != first_row
+            })
+            .map(|segment| segment.row)
+            .collect();
+        rows.sort_unstable();
+        rows.reverse();
+        for row in rows {
+            let _ = self.remove_bpm_change_at(row);
+        }
     }
 
     fn convert_selection_region_to_pause(&mut self) {
@@ -14269,6 +15021,16 @@ enabled, egui::Button::new(label.clone()))
                 ui.close_menu();
                 self.add_label_at_cursor();
             }
+            if ui
+                .button(self.labeled_hotkey(
+                    "Add BPM change at current position",
+                    Action::AddBpm,
+                ))
+                .clicked()
+            {
+                ui.close_menu();
+                self.add_bpm_at_cursor();
+            }
         });
         Self::program_menu(ui, &program, "BG Changes", |ui| {
             if ui
@@ -14708,6 +15470,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         let wave = self.labeled_hotkey("Wave Layer", Action::ToggleWaveLayer);
                         let beat = self.labeled_hotkey("Beat Layer", Action::ToggleBeatLayer);
                         let pause = self.labeled_hotkey("X-Mod Layer", Action::TogglePauseLayer);
+                        let bpm_markers =
+                            self.labeled_hotkey("BPM markers", Action::ToggleBpmMarkers);
                         let arrow = self.labeled_hotkey("Arrow Layer", Action::ToggleArrowLayer);
                         let status = self.labeled_hotkey("Status Layer", Action::ToggleStatusLayer);
                         let background = self
@@ -14726,7 +15490,15 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         if ui.checkbox(&mut self.show_pause_layer, pause).changed()
                             && !self.show_pause_layer
                         {
-                            self.selected_timing.clear();
+                            self.selected_timing
+                                .retain(|(kind, _)| *kind == TimingSel::Bpm);
+                        }
+                        if ui.checkbox(&mut self.show_bpm_markers, bpm_markers).changed()
+                            && !self.show_bpm_markers
+                        {
+                            self.selected_timing
+                                .retain(|(kind, _)| *kind != TimingSel::Bpm);
+                            self.bpm_dialog = None;
                         }
                         ui.checkbox(&mut self.show_arrow_layer, arrow);
                         ui.checkbox(&mut self.show_status_layer, status);
@@ -14904,6 +15676,17 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         if ui.button("Song List Generator…").clicked() {
                             ui.close_menu();
                             self.open_song_list_generator();
+                        }
+                        if Self::menu_enabled(
+                            ui,
+                            &program,
+                            self.document.is_some(),
+                            egui::Button::new("Remove redundant bpm changes"),
+                        )
+                        .clicked()
+                        {
+                            ui.close_menu();
+                            self.remove_redundant_bpm_changes();
                         }
                         if Self::menu_enabled(
                             ui,
@@ -17029,6 +17812,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if self.show_pause_layer {
             self.draw_pause_layer(painter, guide_rect, start, span, chart_index);
         }
+        if self.show_bpm_markers {
+            self.draw_bpm_markers(painter, guide_rect, start, span, chart_index);
+        }
         self.draw_selected_region(painter, guide_rect, start, span);
 
         let receptor_y =
@@ -17171,19 +17957,30 @@ self.document.is_some(), egui::Button::new("Properties…"))
         );
         match kind {
             Some(PaneKind::Sync) => {
-                let pause_pointer = self.handle_pause_pointer(
+                let bpm_enabled = interactive
+                    && !receptor_pointer_active
+                    && !scrollbar_pointer_active
+                    && !self.dragging_classic_progress;
+                let bpm_pointer = self.handle_bpm_pointer(
                     response,
                     rect,
                     guide_rect,
-                    waveform_rect,
                     start,
                     span,
                     None,
-                    interactive
-                        && !receptor_pointer_active
-                        && !scrollbar_pointer_active
-                        && !self.dragging_classic_progress,
+                    bpm_enabled,
                 );
+                let pause_pointer = bpm_pointer
+                    || self.handle_pause_pointer(
+                        response,
+                        rect,
+                        guide_rect,
+                        waveform_rect,
+                        start,
+                        span,
+                        None,
+                        bpm_enabled && !bpm_pointer,
+                    );
                 if interactive
                     && !pause_pointer
                     && !receptor_pointer_active
@@ -17238,21 +18035,32 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         && !scrollbar_pointer_active
                         && !self.dragging_classic_progress,
                 );
-                let pause_pointer = self.handle_pause_pointer(
+                let bpm_enabled = interactive
+                    && !comment_pointer
+                    && !requantize_pointer
+                    && !receptor_pointer_active
+                    && !scrollbar_pointer_active
+                    && !self.dragging_classic_progress;
+                let bpm_pointer = self.handle_bpm_pointer(
                     response,
                     rect,
                     guide_rect,
-                    waveform_rect,
                     start,
                     span,
                     Some(index),
-                    interactive
-                        && !comment_pointer
-                        && !requantize_pointer
-                        && !receptor_pointer_active
-                        && !scrollbar_pointer_active
-                        && !self.dragging_classic_progress,
+                    bpm_enabled,
                 );
+                let pause_pointer = bpm_pointer
+                    || self.handle_pause_pointer(
+                        response,
+                        rect,
+                        guide_rect,
+                        waveform_rect,
+                        start,
+                        span,
+                        Some(index),
+                        bpm_enabled && !bpm_pointer,
+                    );
                 if self.show_arrow_layer {
                     if let Some(chart) = self
                         .document
@@ -17408,19 +18216,30 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 if self.show_beat_layer && self.grid.is_none() {
                     self.draw_chart_beat_lines(painter, guide_rect, start, end, span, None);
                 }
-                let pause_pointer = self.handle_pause_pointer(
+                let bpm_enabled = interactive
+                    && !receptor_pointer_active
+                    && !scrollbar_pointer_active
+                    && !self.dragging_classic_progress;
+                let bpm_pointer = self.handle_bpm_pointer(
                     response,
                     rect,
                     guide_rect,
-                    waveform_rect,
                     start,
                     span,
                     None,
-                    interactive
-                        && !receptor_pointer_active
-                        && !scrollbar_pointer_active
-                        && !self.dragging_classic_progress,
+                    bpm_enabled,
                 );
+                let pause_pointer = bpm_pointer
+                    || self.handle_pause_pointer(
+                        response,
+                        rect,
+                        guide_rect,
+                        waveform_rect,
+                        start,
+                        span,
+                        None,
+                        bpm_enabled && !bpm_pointer,
+                    );
                 if interactive
                     && !pause_pointer
                     && response.dragged()
@@ -19721,6 +20540,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 notes: Vec::new(),
                 hotkey: None,
                 xmod: Vec::new(),
+                bpms: Vec::new(),
             });
         // Notes are stored relative to the first note. Markers use the region
         // start, so shift notes when the region begins before that note.
@@ -19733,7 +20553,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             }
         }
         self.attach_pattern_xmod(&mut pattern, &events, Some((begin_row, end_row)));
-        if pattern.notes.is_empty() && pattern.xmod.is_empty() {
+        self.attach_pattern_bpms(&mut pattern, &events, Some((begin_row, end_row)));
+        if pattern.notes.is_empty() && !Self::pattern_has_timing(&pattern) {
             return Err("Nothing in the selection region can be saved as a pattern.".to_owned());
         }
         self.pattern_library_prompt_save_pattern(pattern)
@@ -19770,9 +20591,11 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 notes: Vec::new(),
                 hotkey: None,
                 xmod: Vec::new(),
+                bpms: Vec::new(),
             });
         self.attach_pattern_xmod(&mut pattern, &events, None);
-        if pattern.notes.is_empty() && pattern.xmod.is_empty() {
+        self.attach_pattern_bpms(&mut pattern, &events, None);
+        if pattern.notes.is_empty() && !Self::pattern_has_timing(&pattern) {
             return Err("Nothing in the selection can be saved as a pattern.".to_owned());
         }
         self.pattern_library_prompt_save_pattern(pattern)
@@ -19811,7 +20634,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             return;
         };
         let notes_map = pattern_lib::notes_btree_from_pattern(&pattern).unwrap_or_default();
-        if notes_map.is_empty() && pattern.xmod.is_empty() {
+        if notes_map.is_empty() && !Self::pattern_has_timing(&pattern) {
             self.notify("Pattern is empty.".to_owned());
             return;
         }
@@ -19854,14 +20677,14 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 });
             }
         }
-        if clipboard.is_empty() && pattern.xmod.is_empty() {
+        if clipboard.is_empty() && !Self::pattern_has_timing(&pattern) {
             self.notify("Pattern has no notes.".to_owned());
             return;
         }
         let Some(mut before) = self.begin_chart_layer_edit(chart_index) else {
             return;
         };
-        if !pattern.xmod.is_empty() {
+        if Self::pattern_has_timing(&pattern) {
             before.timing = self.song_timing_snapshot();
         }
         let split_gaps = self.split_gap_rows();
@@ -19887,11 +20710,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
             }
             pasted
         };
-        if pasted.is_empty() && pattern.xmod.is_empty() {
+        if pasted.is_empty() && !Self::pattern_has_timing(&pattern) {
             self.notify("Nothing inserted.".to_owned());
             return;
         }
         self.place_pattern_xmod(chart_index, &pattern, anchor_row);
+        self.place_pattern_bpms(&pattern, anchor_row);
         self.commit_chart_edit_hud(
             chart_index,
             before,
@@ -19926,6 +20750,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 TimingSel::Bg => backgrounds.get(index).map(|change| {
                     (change.start_beat * ROWS_PER_BEAT as f64).round() as i64
                 }),
+                TimingSel::Bpm => None,
             };
             if let Some(row) = row {
                 timing_rows.push(row);
@@ -19962,6 +20787,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
         }
         pattern.xmod = xmod;
     }
+
+    // BPM rows are attached separately so a pattern stores ordinary tempo changes.
 
     fn place_pattern_xmod(&mut self, chart_index: usize, pattern: &PatternFileV1, anchor_row: i64) {
         let mut pasted_background = false;
@@ -20571,7 +21398,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         zoom_out_steps: i32,
     ) {
         let map = pattern_lib::notes_btree_from_pattern(pattern).unwrap_or_default();
-        if map.is_empty() && pattern.xmod.is_empty() {
+        if map.is_empty() && !Self::pattern_has_timing(pattern) {
             ui.label(
                 egui::RichText::new("No notes to preview")
                     .color(Self::rgba(program.secondary_text.color)),
@@ -20670,7 +21497,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         step: i64,
         pattern: &PatternFileV1,
     ) {
-        if pattern.xmod.is_empty() {
+        if pattern.xmod.is_empty() && pattern.bpms.is_empty() {
             return;
         }
         let step = step.max(1);
@@ -20679,6 +21506,19 @@ self.document.is_some(), egui::Button::new("Properties…"))
             inner.top() + index as f32 * row_h + row_h * 0.5
         };
         let colors = self.appearance().xmod.clone();
+        for bpm in &pattern.bpms {
+            let y = y_for_row(bpm.row);
+            let text = Self::format_bpm_marker(bpm.bpm);
+            let galley = painter.layout_no_wrap(
+                text,
+                egui::FontId::proportional(11.0),
+                Self::rgba(colors.bpm_text),
+            );
+            let origin = Pos2::new(inner.left() + 4.0, y - galley.size().y * 0.5);
+            let chip = egui::Rect::from_min_size(origin, galley.size()).expand(2.0);
+            painter.rect_filled(chip, 2.0, Self::rgba(colors.bpm_background));
+            painter.galley(origin, galley, Self::rgba(colors.bpm_text));
+        }
         let mut right_stack: std::collections::BTreeMap<i64, i32> = std::collections::BTreeMap::new();
         for segment in &pattern.xmod {
             let y = y_for_row(segment.row);
@@ -22433,6 +23273,22 @@ self.document.is_some(), egui::Button::new("Properties…"))
             // right for labels.
             let mut left_edge = rect.left() + 4.0;
             let mut left_started = false;
+            if self.show_bpm_markers {
+                if let Some((_, _, chip_rect, _, _, _, _)) = self
+                    .bpm_chip_placements(ctx, rect, start, span, chart_index)
+                    .into_iter()
+                    .find(|(_, row, _, _, _, _, _)| {
+                        let mut hold = None;
+                        self.row_clock(chart_index.or(self.timing_chart_index()), &mut hold)
+                            .is_some_and(|track| {
+                                track.sample_at_position(*row as f64) == sample
+                            })
+                    })
+                {
+                    left_edge = chip_rect.left();
+                    left_started = true;
+                }
+            }
             let mut right_edge = rect.right() - 16.0;
             let mut right_started = false;
             for chip in &chips[index..end] {
@@ -26994,8 +27850,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.selected_notes.clear();
             self.selected_timing.clear();
         }
-        // Markers and regions live on the x-mod layer. Hidden, they cannot be picked.
-        if !self.show_pause_layer {
+        // Markers and regions live on their layers. Hidden, they cannot be picked.
+        if item.0 == TimingSel::Bpm {
+            if !self.show_bpm_markers {
+                self.status_message = self.selection_status();
+                return;
+            }
+        } else if !self.show_pause_layer {
             self.status_message = self.selection_status();
             return;
         }
@@ -27008,22 +27869,33 @@ self.document.is_some(), egui::Button::new("Properties…"))
     }
 
     fn apply_timing_box_selection(&mut self, selected: &[(TimingSel, usize)]) {
-        if !self.show_pause_layer {
+        if !self.show_pause_layer && !self.show_bpm_markers {
             self.selected_timing.clear();
             return;
         }
+        let selected: Vec<(TimingSel, usize)> = selected
+            .iter()
+            .copied()
+            .filter(|(kind, _)| {
+                if *kind == TimingSel::Bpm {
+                    self.show_bpm_markers
+                } else {
+                    self.show_pause_layer
+                }
+            })
+            .collect();
         self.selected_timing
             .clone_from(&self.chart_selection_timing_base);
         if self.chart_selection_additive {
             for item in selected {
-                if self.chart_selection_timing_base.contains(item) {
-                    self.selected_timing.remove(item);
+                if self.chart_selection_timing_base.contains(&item) {
+                    self.selected_timing.remove(&item);
                 } else {
-                    self.selected_timing.insert(*item);
+                    self.selected_timing.insert(item);
                 }
             }
         } else {
-            self.selected_timing.extend(selected.iter().copied());
+            self.selected_timing.extend(selected);
         }
     }
 
@@ -27060,6 +27932,18 @@ self.document.is_some(), egui::Button::new("Properties…"))
             );
             selection.intersects(band)
         };
+        if self.show_bpm_markers {
+            for (index, _row, chip_rect, _, _, _, _) in
+                self.bpm_chip_placements(ctx, guide, start, span, chart_index)
+            {
+                if selection.intersects(chip_rect) {
+                    hits.push((TimingSel::Bpm, index));
+                }
+            }
+        }
+        if !self.show_pause_layer {
+            return hits;
+        }
         let (delays, warps, fakes, _, _, _) = self.active_xmod();
         let stops = self.active_stops();
         let rate = self.audio.sample_rate.max(1) as f64;
@@ -43043,6 +43927,20 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         .max_decimals(1)
                         .suffix(" px"),
                 );
+                ui.add_space(14.0);
+                Self::appearance_subtitle(ui, "BPM changes");
+                Self::appearance_rgba_row(ui, "Background", &mut colors.xmod.bpm_background);
+                Self::appearance_rgba_row(ui, "Text", &mut colors.xmod.bpm_text);
+                Self::appearance_drag_row(
+                    ui,
+                    "Text size",
+                    "Height of BPM change annotations.",
+                    egui::DragValue::new(&mut colors.xmod.bpm_text_size)
+                        .range(8.0..=32.0)
+                        .speed(0.25)
+                        .max_decimals(1)
+                        .suffix(" px"),
+                );
             }
             AppearanceSection::LevelPanes => {
                 Self::appearance_subtitle(ui, "Panes");
@@ -47060,6 +47958,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 ratio: 1.0,
                 ease: 0.0,
                 unit_seconds: false,
+                bpm: 0.0,
                 text: String::new(),
                 rate: 1.0,
                 cross_fade: false,
@@ -47071,6 +47970,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 color1: String::new(),
                 color2: String::new(),
             };
+            let bpms = self.active_bpm_segments();
             let row = match kind {
                 TimingSel::Pause => {
                     let Some(stop) = stops.get(index) else { continue };
@@ -47122,6 +48022,11 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     item.color1 = change.color1.clone();
                     item.color2 = change.color2.clone();
                     (change.start_beat * ROWS_PER_BEAT as f64).round() as i64
+                }
+                TimingSel::Bpm => {
+                    let Some(segment) = bpms.get(index) else { continue };
+                    item.bpm = segment.bpm;
+                    segment.row
                 }
             };
             item.relative_row = row;
@@ -47177,6 +48082,10 @@ self.document.is_some(), egui::Button::new("Properties…"))
             TimingSel::Speed => speeds.iter().rposition(|speed| speed.row == row),
             TimingSel::Label => labels.iter().rposition(|label| label.row == row),
             TimingSel::Pause | TimingSel::Bg => None,
+            TimingSel::Bpm => self
+                .active_bpm_segments()
+                .iter()
+                .rposition(|segment| segment.row == row),
         }
     }
 
@@ -47188,7 +48097,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             TimingSel::Scroll => Some(XmodKind::Scroll),
             TimingSel::Speed => Some(XmodKind::Speed),
             TimingSel::Label => Some(XmodKind::Label),
-            TimingSel::Pause | TimingSel::Bg => None,
+            TimingSel::Pause | TimingSel::Bg | TimingSel::Bpm => None,
         }
     }
 
@@ -47212,7 +48121,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             .as_ref()
             .map(|dialog| dialog.anchor)
             .or_else(|| self.pause_dialog.as_ref().map(|dialog| dialog.anchor))
-            .or_else(|| self.bg_dialog.as_ref().map(|dialog| dialog.anchor));
+            .or_else(|| self.bg_dialog.as_ref().map(|dialog| dialog.anchor))
+            .or_else(|| self.bpm_dialog.as_ref().map(|dialog| dialog.anchor));
         let Some(anchor) = window_anchor else {
             if let Some(kind) = Self::xmod_kind_for_timing(primary_kind) {
                 self.xmod_selected = Some((kind, primary_index));
@@ -47242,6 +48152,11 @@ self.document.is_some(), egui::Button::new("Properties…"))
                 .iter()
                 .find(|(kind, _, _)| *kind == TimingSel::Bg)
                 .copied()
+        } else if self.bpm_dialog.is_some() {
+            pasted
+                .iter()
+                .find(|(kind, _, _)| *kind == TimingSel::Bpm)
+                .copied()
         } else {
             None
         };
@@ -47249,9 +48164,11 @@ self.document.is_some(), egui::Button::new("Properties…"))
         self.xmod_dialog = None;
         self.pause_dialog = None;
         self.bg_dialog = None;
+        self.bpm_dialog = None;
         match show_kind {
             TimingSel::Pause => self.open_pause_dialog(show_index, anchor),
             TimingSel::Bg => self.open_bg_dialog(show_index, anchor),
+            TimingSel::Bpm => self.open_bpm_dialog(show_index, anchor),
             other => {
                 if let Some(kind) = Self::xmod_kind_for_timing(other) {
                     self.open_xmod_dialog(kind, show_index, anchor);
@@ -47280,10 +48197,21 @@ self.document.is_some(), egui::Button::new("Properties…"))
             {
                 // Same rule as notes: the destination section is replaced, not added to.
                 self.clear_chips_in_row_span(min_row, max_row);
+                if items.iter().any(|item| item.kind == TimingSel::Bpm) {
+                    self.clear_bpm_changes_in_row_span(min_row, max_row);
+                }
             }
         }
         let mut pasted_background = false;
         let mut placed = Vec::new();
+        let mut items = items;
+        items.sort_by(|left, right| {
+            let left_bpm = left.kind == TimingSel::Bpm;
+            let right_bpm = right.kind == TimingSel::Bpm;
+            left_bpm
+                .cmp(&right_bpm)
+                .then(left.relative_row.cmp(&right.relative_row))
+        });
         for item in items {
             let at_cursor = item.relative_row == 0;
             let row = anchor_row + item.relative_row;
@@ -47393,6 +48321,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         pasted_background = true;
                     }
                 }
+                TimingSel::Bpm => {
+                    let _ = self.apply_bpm_change_at(row, item.bpm.max(1.0));
+                }
             }
         }
         self.sync_active_delays_to_track();
@@ -47411,7 +48342,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
     }
 
     fn remove_selected_timing(&mut self) {
-        if !self.show_pause_layer {
+        if !self.show_pause_layer && !self.show_bpm_markers {
             self.selected_timing.clear();
             return;
         }
@@ -47419,8 +48350,24 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let before = self.begin_song_edit();
         let mut items: Vec<(TimingSel, usize)> = self.selected_timing.iter().copied().collect();
         items.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+        let bpm_segments = self.active_bpm_segments();
+        let first_bpm_row = bpm_segments.first().map(|segment| segment.row);
+        let mut bpm_rows: Vec<i64> = items
+            .iter()
+            .filter(|(kind, _)| *kind == TimingSel::Bpm)
+            .filter_map(|(_, index)| bpm_segments.get(*index).map(|segment| segment.row))
+            .filter(|row| Some(*row) != first_bpm_row)
+            .collect();
+        bpm_rows.sort_unstable();
+        bpm_rows.reverse();
         let mut removed_background = false;
         for (kind, index) in items {
+            if kind == TimingSel::Bpm {
+                continue;
+            }
+            if !self.show_pause_layer {
+                continue;
+            }
             let Some(document) = self.document.as_mut() else {
                 return;
             };
@@ -47486,6 +48433,12 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         removed_background = true;
                     }
                 }
+                TimingSel::Bpm => {}
+            }
+        }
+        if self.show_bpm_markers {
+            for row in bpm_rows {
+                let _ = self.remove_bpm_change_at(row);
             }
         }
         self.selected_timing.clear();
@@ -52733,6 +53686,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if self.consume_action(ctx, Action::AddLabel) {
             self.add_label_at_cursor();
         }
+        if self.consume_action(ctx, Action::AddBpm) {
+            self.add_bpm_at_cursor();
+        }
         if self.consume_action(ctx, Action::InsertBgChange) {
             self.insert_bg_change_at_cursor();
         }
@@ -52742,7 +53698,16 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if self.consume_action(ctx, Action::TogglePauseLayer) {
             self.show_pause_layer = !self.show_pause_layer;
             if !self.show_pause_layer {
-                self.selected_timing.clear();
+                self.selected_timing
+                    .retain(|(kind, _)| *kind == TimingSel::Bpm);
+            }
+        }
+        if self.consume_action(ctx, Action::ToggleBpmMarkers) {
+            self.show_bpm_markers = !self.show_bpm_markers;
+            if !self.show_bpm_markers {
+                self.selected_timing
+                    .retain(|(kind, _)| *kind != TimingSel::Bpm);
+                self.bpm_dialog = None;
             }
         }
         if self.consume_action(ctx, Action::ToggleArrowLayer) {
@@ -53803,6 +54768,7 @@ impl eframe::App for EditorApp {
         self.draw_wipe_comments_dialog(ctx);
         self.draw_pause_dialog(ctx);
         self.draw_xmod_dialog(ctx);
+        self.draw_bpm_dialog(ctx);
         self.draw_requantize_dialog(ctx);
         self.draw_bg_dialog(ctx);
         self.draw_fps(ctx);
@@ -54034,6 +55000,7 @@ mod tests {
             notes: Vec::new(),
             hotkey: None,
             xmod: Vec::new(),
+            bpms: Vec::new(),
         };
         assert_eq!(
             EditorApp::pattern_library_preview_step_type(&solo),
@@ -56847,6 +57814,7 @@ mod tests {
         assert!(super::TimingSel::Label.is_chip());
         assert!(super::TimingSel::Scroll.is_chip());
         assert!(super::TimingSel::Speed.is_chip());
+        assert!(super::TimingSel::Bpm.is_chip());
         assert!(!super::TimingSel::Warp.is_chip());
         assert!(!super::TimingSel::Delay.is_chip());
 
@@ -59321,6 +60289,7 @@ mod tests {
             show_wave_layer: false,
             show_beat_layer: true,
             show_pause_layer: false,
+            show_bpm_markers: true,
             show_arrow_layer: true,
             show_status_layer: false,
             show_song_background_layer: true,
@@ -59357,6 +60326,7 @@ mod tests {
         let parsed = EditorApp::parse_view_preferences("{}");
         assert!(parsed.show_wave_layer);
         assert!(parsed.show_beat_layer);
+        assert!(!parsed.show_bpm_markers);
         assert!(!parsed.note_size_auto);
         assert_eq!(parsed.note_size_scale, super::default_note_size_scale());
         assert_eq!(
@@ -59686,6 +60656,7 @@ mod tests {
         assert!(parsed.show_wave_layer);
         assert!(parsed.show_beat_layer);
         assert!(parsed.show_pause_layer);
+        assert!(!parsed.show_bpm_markers);
         assert!(parsed.show_arrow_layer);
         assert!(parsed.show_status_layer);
         assert!(parsed.show_song_background_layer);
@@ -59695,6 +60666,7 @@ mod tests {
         assert!(json.contains("\"show_wave_layer\""));
         assert!(json.contains("\"show_beat_layer\""));
         assert!(json.contains("\"show_pause_layer\""));
+        assert!(json.contains("\"show_bpm_markers\""));
         assert!(json.contains("\"show_arrow_layer\""));
         assert!(json.contains("\"show_status_layer\""));
         assert!(json.contains("\"show_song_background_layer\""));
@@ -59760,6 +60732,7 @@ mod tests {
         stored_visibility.show_wave_layer = false;
         stored_visibility.show_note_fallback_layer = true;
         stored_visibility.show_pause_layer = false;
+        stored_visibility.show_bpm_markers = true;
         let stored_json = serde_json::to_string(&stored_visibility).unwrap();
         let stored = EditorApp::parse_preferences(&stored_json).unwrap();
         assert!(stored.visibility_stored);
@@ -59767,6 +60740,7 @@ mod tests {
         assert!(!stored.show_wave_layer);
         assert!(stored.show_beat_layer);
         assert!(!stored.show_pause_layer);
+        assert!(stored.show_bpm_markers);
         assert!(stored.show_note_fallback_layer);
 
         let mut options = EditorOptions::default();

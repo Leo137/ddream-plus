@@ -18,6 +18,8 @@ Hold Shift and roll the wheel for a larger nudge, about eight of those small ste
 
 Hold Ctrl and roll the wheel to change the BPM of the region under the cursor, by 0.2 per click. Wheel up raises it. Wheel down lowers it.
 
+**View → BPM markers** can also show those tempo changes on the chart. Click a mark to edit it. See Speed and pauses.
+
 `G` opens **Grow Region**. `A` opens **Autofill Beats**. Both dialogs focus OK, so Enter confirms them. Autofill can fill beats through the song, or insert a run of beats at the cursor.
 
 **Options → Nudge beats based on zoom level** makes the small nudge follow how far you are zoomed in.

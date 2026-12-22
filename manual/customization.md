@@ -16,7 +16,7 @@ The Editor page is how charting behaves. **Custom snaps** is the snap list. The 
 
 **Assist Tick** is the beat and note click. **Assist Tick on beats and sub-beats** includes the smaller beats. The click sounds and volumes are here too.
 
-**Saving** is file safety. **Backup all saves** and **Auto-save every** are the backup and the timed save. **Remove duplicate BPMs on save** drops repeated tempos.
+**Saving** is file safety. **Backup all saves** and **Auto-save every** are the backup and the timed save. **Remove duplicate BPMs on save** drops repeated tempos. **Tools → Remove redundant bpm changes** does that cleanup immediately, on the song and on the open difficulty when it has its own timing.
 
 **Timing** is tempo cleanup. **Smooth BPM oscillations within** merges tiny BPM wobble. **Recolorize BPM cap** is the fastest tempo Requantize may insert.
 
@@ -44,7 +44,7 @@ Shift+`1` always places a mine in column 1. That key cannot be given to another 
 
 **Tools → Appearance** is colors, fonts, and line sizes. The sections are Program, Waveform Layer, Note Fallback Layer, Editor, Song progress, Beat Layer, X-Mod Layer, Level Panes, and Color Presets.
 
-Program is the menus, buttons, and the font. The layer pages are the chart drawing: waveform, beat lines, X-Mod marks, panes, and the song progress bar. Color Presets applies a whole theme, such as Dark mode or Light mode, and keeps the font you already chose. Snap colors include a shared Custom snap fill and status text.
+Program is the menus, buttons, and the font. The layer pages are the chart drawing: waveform, beat lines, X-Mod marks, BPM changes, panes, and the song progress bar. Color Presets applies a whole theme, such as Dark mode or Light mode, and keeps the font you already chose. Snap colors include a shared Custom snap fill and status text.
 
 On a color row, Copy and Paste use color text. `255, 128, 0` and `#FF8000` both work. **Save JSON** and **Load JSON** store a theme in a file.
 

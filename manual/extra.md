@@ -12,7 +12,7 @@ Other modes are not rated.
 
 ## Pattern library
 
-**Tools → Pattern library** lists patterns saved from a selection. They are JSON files in a `patterns` folder next to the program, so you can copy them or edit them by hand. A pattern can have its own hotkey. Place one from this list, or with that hotkey, at the cursor.
+**Tools → Pattern library** lists patterns saved from a selection. They are JSON files in a `patterns` folder next to the program, so you can copy them or edit them by hand. A pattern can have its own hotkey. Place one from this list, or with that hotkey, at the cursor. BPM changes saved with a pattern are written back as BPM changes on the chart you are editing.
 
 ## Song List Generator
 

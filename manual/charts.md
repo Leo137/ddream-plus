@@ -7,6 +7,7 @@
 - Shift+`F1` waveform
 - Shift+`F2` beats
 - Shift+`F3` X-Mod
+- BPM markers, off until you turn them on
 - Shift+`F4` arrows
 - Shift+`F5` the status bar
 - Shift+`F6` the song background
