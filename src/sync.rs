@@ -1930,13 +1930,18 @@ impl SyncTrack {
             return false;
         }
         let previous = segments[index - 1];
-        let next_row = segments.get(index + 1).map(|segment| segment.row);
+        let current_bpm = segments[index].bpm;
+        // Sample rounding can split one tempo into neighboring BPM labels, so
+        // the next real change is the first later span that leaves this tempo.
+        let next_row = self.next_divergent_bpm_row(row, current_bpm);
         self.record_undo();
         if !self.insert_marker_at_row(previous.row) {
             self.undo.pop();
             return false;
         }
         self.retime_span_to_bpm(previous.row, next_row, previous.bpm);
+        self.drop_subbeat_at_row(row);
+        self.drop_colinear_subbeats_between(previous.row, next_row);
         true
     }
 
@@ -1957,6 +1962,98 @@ impl SyncTrack {
             return false;
         }
         self.set_bpm_from_row(to_row, bpm)
+    }
+
+    /// A BPM change on a row that is not a beat lives on a sub-beat. Once that
+    /// change is gone, the sub-beat is unused unless it is locked.
+    fn drop_subbeat_at_row(&mut self, row: i64) {
+        if row.rem_euclid(ROWS_PER_BEAT) == 0 {
+            return;
+        }
+        let Some(index) = self
+            .markers
+            .iter()
+            .position(|marker| marker.position_48 == row)
+        else {
+            return;
+        };
+        if self.markers[index].locked || index == 0 || index + 1 >= self.markers.len() {
+            return;
+        }
+        self.invalidate_timing();
+        self.markers.remove(index);
+        self.sort_and_validate();
+    }
+
+    /// Drop unlocked sub-beats that sit on the line between their neighbors.
+    /// Those markers do not change tempo, so a moved BPM change does not need them.
+    fn drop_colinear_subbeats_between(&mut self, start_row: i64, end_row: Option<i64>) {
+        let end_row = end_row.unwrap_or_else(|| {
+            self.markers
+                .last()
+                .map(|marker| marker.position_48)
+                .unwrap_or(start_row)
+        });
+        let slack = self.timing_rounding_slack_samples().round() as i64;
+        let mut index = self.markers.len().saturating_sub(2);
+        let mut removed = false;
+        while index > 0 {
+            if index + 1 >= self.markers.len() {
+                break;
+            }
+            let marker = self.markers[index];
+            let in_span = marker.position_48 > start_row && marker.position_48 < end_row;
+            if in_span
+                && marker.is_subbeat()
+                && !marker.locked
+                && self.subbeat_is_colinear(index, slack)
+            {
+                self.markers.remove(index);
+                removed = true;
+                continue;
+            }
+            index -= 1;
+        }
+        if removed {
+            self.sort_and_validate();
+        }
+    }
+
+    /// First later row whose outgoing tempo is not `bpm`, allowing for sample rounding.
+    fn next_divergent_bpm_row(&self, row: i64, bpm: f64) -> Option<i64> {
+        let start = self
+            .markers
+            .iter()
+            .position(|marker| marker.position_48 == row)?;
+        for index in start..self.markers.len().saturating_sub(1) {
+            let first = &self.markers[index];
+            let second = &self.markers[index + 1];
+            let pair_bpm = self.bpm_between(first, second);
+            if (pair_bpm - bpm).abs() > self.bpm_rounding_tolerance(first, second)
+                && first.position_48 > row
+            {
+                return Some(first.position_48);
+            }
+        }
+        None
+    }
+
+    fn bpm_rounding_tolerance(&self, first: &Marker, second: &Marker) -> f64 {
+        let sample_delta = (second.sample - first.sample).max(1) as f64;
+        let pair_bpm = self.bpm_between(first, second).abs().max(1.0);
+        (pair_bpm * 2.0 / sample_delta).max(0.002)
+    }
+
+    fn subbeat_is_colinear(&self, index: usize, slack: i64) -> bool {
+        let previous = self.markers[index - 1];
+        let marker = self.markers[index];
+        let next = self.markers[index + 1];
+        let bpm = self.bpm_between(&previous, &next);
+        if bpm <= 0.0 {
+            return false;
+        }
+        let expected = self.sample_from_anchor(&previous, marker.position_48, bpm);
+        (marker.sample - expected).abs() <= slack.max(1)
     }
 
     fn sample_for_new_row(&self, row: i64) -> i64 {
@@ -3234,6 +3331,79 @@ mod tests {
         assert_eq!(restored.len(), 1);
         assert!((restored[0].bpm - 120.0).abs() < 0.05);
         assert!(!track.remove_bpm_change_at_row(0));
+    }
+
+    #[test]
+    fn moving_a_bpm_change_drops_subbeats_that_are_no_longer_needed() {
+        let mut track = track();
+        assert!(track.set_bpm_from_row(ROWS_PER_BEAT, 60.0));
+        assert!(track.move_bpm_change(ROWS_PER_BEAT, ROWS_PER_BEAT + 12));
+        assert!(track
+            .markers
+            .iter()
+            .any(|marker| marker.position_48 == ROWS_PER_BEAT + 12 && marker.is_subbeat()));
+
+        assert!(track.move_bpm_change(ROWS_PER_BEAT + 12, ROWS_PER_BEAT + 20));
+        assert!(!track
+            .markers
+            .iter()
+            .any(|marker| marker.position_48 == ROWS_PER_BEAT + 12));
+        assert!(track
+            .markers
+            .iter()
+            .any(|marker| marker.position_48 == ROWS_PER_BEAT + 20 && marker.is_subbeat()));
+
+        assert!(track.move_bpm_change(ROWS_PER_BEAT + 20, ROWS_PER_BEAT * 2));
+        assert!(track.markers.iter().all(|marker| !marker.is_subbeat()));
+        let segments = track.timing_segments();
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[1].row, ROWS_PER_BEAT * 2);
+        assert!((segments[1].bpm - 60.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn deleting_a_bpm_change_on_a_subbeat_removes_that_subbeat() {
+        let mut track = track();
+        assert!(track.set_bpm_from_row(ROWS_PER_BEAT + 16, 90.0));
+        assert!(track
+            .markers
+            .iter()
+            .any(|marker| marker.position_48 == ROWS_PER_BEAT + 16));
+        assert!(track.remove_bpm_change_at_row(ROWS_PER_BEAT + 16));
+        assert!(track.markers.iter().all(|marker| !marker.is_subbeat()));
+        let segments = track.timing_segments();
+        assert_eq!(segments.len(), 1);
+        assert!((segments[0].bpm - 120.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn moving_a_bpm_change_keeps_a_locked_subbeat() {
+        let mut track = track();
+        assert!(track.set_bpm_from_row(ROWS_PER_BEAT + 12, 90.0));
+        let index = track
+            .markers
+            .iter()
+            .position(|marker| marker.position_48 == ROWS_PER_BEAT + 12)
+            .unwrap();
+        track.markers[index].locked = true;
+        assert!(track.move_bpm_change(ROWS_PER_BEAT + 12, ROWS_PER_BEAT * 2));
+        assert!(track.markers.iter().any(|marker| {
+            marker.position_48 == ROWS_PER_BEAT + 12 && marker.locked && marker.is_subbeat()
+        }));
+    }
+
+    #[test]
+    fn deleting_a_subbeat_bpm_change_keeps_the_next_real_change() {
+        let mut track = track();
+        assert!(track.set_bpm_from_row(ROWS_PER_BEAT * 2, 60.0));
+        assert!(track.set_bpm_from_row(ROWS_PER_BEAT + 16, 90.0));
+        assert!(track.remove_bpm_change_at_row(ROWS_PER_BEAT + 16));
+        assert!(track.markers.iter().all(|marker| !marker.is_subbeat()));
+        let segments = track.timing_segments();
+        assert_eq!(segments.len(), 2);
+        assert!((segments[0].bpm - 120.0).abs() < 0.05);
+        assert_eq!(segments[1].row, ROWS_PER_BEAT * 2);
+        assert!((segments[1].bpm - 60.0).abs() < 0.05);
     }
 
     #[test]
