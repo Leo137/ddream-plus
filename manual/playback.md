@@ -10,6 +10,6 @@ Space or `P` starts and stops the song. The playhead keeps moving, and during a 
 
 ## The waveform
 
-`I` opens **Waveform settings**. The wave filter changes how the waveform is drawn so the beats are easier to see. It does not rewrite the audio file. The same window sets **Shape**, **Brightness**, and **Smoothing**. Those choices stay with the program, including when another file or level opens. Waveform colors, amplitude, and channel gap are in **Tools → Appearance**.
+`I` opens **Waveform settings**. The wave filter changes how the waveform is drawn so the beats are easier to see. It does not rewrite the audio file. The same window sets **Shape**, **Brightness**, and **Smoothing**. Those drawing choices show on the waveform as soon as you change them. OK keeps them. Cancel puts the previous drawing back. The choices stay with the program, including when another file or level opens. Waveform colors, amplitude, and channel gap are in **Tools → Appearance**.
 
 **Tools → Audio editor** adds silence at the start or the end of an `.mp3`, `.ogg`, or `.wav`. Silence at the start moves every beat and note forward by the same amount. **File → Convert Audio** writes the song out as `.ogg`, `.mp3`, or `.wav` and points the chart at that new file.

@@ -103,6 +103,7 @@ const NO_BEATS_PAGE_SECONDS: f64 = 0.5;
 const OPTIONS_WINDOW_WIDTH: f32 = 700.0;
 const HOTKEYS_WINDOW_WIDTH: f32 = 720.0;
 const APPEARANCE_WINDOW_WIDTH: f32 = 800.0;
+const WAVEFORM_SETTINGS_WIDTH: f32 = 440.0;
 /// Settings windows never shrink below this, unless the screen is narrower.
 const SETTINGS_WINDOW_MIN_WIDTH: f32 = 520.0;
 /// Space kept between a settings window and the screen edges.
@@ -9781,6 +9782,28 @@ impl EditorApp {
 
     fn appearance(&self) -> &AppearanceColors {
         &self.editor_options.appearance
+    }
+
+    /// Drawing choices preview from the open Waveform settings draft.
+    fn live_waveform_shape(&self) -> WaveformShape {
+        self.waveform_settings_dialog
+            .as_ref()
+            .map(|draft| draft.shape)
+            .unwrap_or(self.appearance().waveform_shape)
+    }
+
+    fn live_waveform_luminance(&self) -> WaveformLuminance {
+        self.waveform_settings_dialog
+            .as_ref()
+            .map(|draft| draft.luminance)
+            .unwrap_or(self.appearance().waveform_luminance)
+    }
+
+    fn live_waveform_antialiasing(&self) -> u8 {
+        self.waveform_settings_dialog
+            .as_ref()
+            .map(|draft| draft.antialiasing.min(3))
+            .unwrap_or(self.appearance().waveform_antialiasing.min(3))
     }
 
     fn parse_recent_paths(text: &str, limit: usize) -> Vec<PathBuf> {
@@ -22838,9 +22861,9 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let channels = source.mip.channels.max(1);
         let (left_dev, width_px, amplitude_px) =
             self.wave_channel_device_layout(waveform_rect, channels, pixels_per_point);
-        let supersample = u32::from(self.appearance().waveform_antialiasing.min(3)) + 1;
-        let shape = self.appearance().waveform_shape;
-        let luminance = self.appearance().waveform_luminance;
+        let supersample = u32::from(self.live_waveform_antialiasing()) + 1;
+        let shape = self.live_waveform_shape();
+        let luminance = self.live_waveform_luminance();
         let params = TileParams {
             samples_per_row,
             channels,
@@ -39952,6 +39975,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let Some(draft) = &mut self.waveform_settings_dialog else {
             return;
         };
+        let drawing_before = (draft.shape, draft.luminance, draft.antialiasing);
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
@@ -39961,7 +39985,8 @@ self.document.is_some(), egui::Button::new("Properties…"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(356.0)
+            .default_width(WAVEFORM_SETTINGS_WIDTH)
+            .min_width(WAVEFORM_SETTINGS_WIDTH)
             .frame(Self::pane_window_frame(ctx, &program))
             .show(ctx, |ui| {
                 Self::paint_window_pane_background(ui, &pane_background);
@@ -39977,143 +40002,205 @@ self.document.is_some(), egui::Button::new("Properties…"))
                     button_disabled_background,
                     button_disabled_border,
                 );
-                ui.set_min_width(330.0);
-                ui.label("Wave Filter cleans up noisy waveforms to help you find beats easier.");
-                ui.add_space(8.0);
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        "Wave Filter cleans up noisy waveforms to help you find beats easier.",
+                    )
+                    .wrap(),
+                );
+                ui.add_space(10.0);
                 ui.checkbox(&mut draft.filter.enabled, "Enable Wave Filter");
                 ui.add_space(8.0);
                 ui.add_enabled_ui(draft.filter.enabled, |ui| {
-                    ui.columns(2, |columns| {
-                        Self::show_dialog_group(&mut columns[0], group_border, |ui| {
-                            ui.set_min_height(88.0);
-                            ui.label("Filter Type");
-                            ui.radio_value(
-                                &mut draft.filter.filter_type,
-                                WaveFilterType::HighPass,
-                                "high-pass",
-                            );
-                            ui.radio_value(
-                                &mut draft.filter.filter_type,
-                                WaveFilterType::LowPass,
-                                "low-pass",
-                            );
-                        });
-                        Self::show_dialog_group(&mut columns[1], group_border, |ui| {
-                            ui.set_min_height(88.0);
-                            ui.label("Impulse Response");
-                            ui.radio_value(
-                                &mut draft.filter.response,
-                                ImpulseResponse::Infinite,
-                                "infinite",
-                            );
-                            ui.radio_value(
-                                &mut draft.filter.response,
-                                ImpulseResponse::Finite,
-                                "finite",
-                            );
-                        });
+                    ui.set_width(ui.available_width());
+                    let gap = 8.0;
+                    let column_width = ((ui.available_width() - gap) * 0.5).max(140.0);
+                    let group_inner_width = (column_width - 16.0).max(100.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(column_width, 96.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_min_size(egui::vec2(column_width, 96.0));
+                                Self::show_dialog_group(ui, group_border, |ui| {
+                                    ui.set_min_width(group_inner_width);
+                                    ui.set_min_height(78.0);
+                                    ui.label("Filter Type");
+                                    ui.add_space(4.0);
+                                    ui.radio_value(
+                                        &mut draft.filter.filter_type,
+                                        WaveFilterType::HighPass,
+                                        "high-pass",
+                                    );
+                                    ui.radio_value(
+                                        &mut draft.filter.filter_type,
+                                        WaveFilterType::LowPass,
+                                        "low-pass",
+                                    );
+                                });
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(column_width, 96.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_min_size(egui::vec2(column_width, 96.0));
+                                Self::show_dialog_group(ui, group_border, |ui| {
+                                    ui.set_min_width(group_inner_width);
+                                    ui.set_min_height(78.0);
+                                    ui.label("Impulse Response");
+                                    ui.add_space(4.0);
+                                    ui.radio_value(
+                                        &mut draft.filter.response,
+                                        ImpulseResponse::Infinite,
+                                        "infinite",
+                                    );
+                                    ui.radio_value(
+                                        &mut draft.filter.response,
+                                        ImpulseResponse::Finite,
+                                        "finite",
+                                    );
+                                });
+                            },
+                        );
                     });
-                    ui.add_space(7.0);
+                    ui.add_space(8.0);
                     Self::show_dialog_group(ui, group_border, |ui| {
+                        ui.set_min_width(ui.available_width().max(200.0));
                         ui.label("Filter Strength");
-                        ui.add_space(8.0);
-                        ui.add(egui::Slider::new(&mut draft.filter.strength, 1..=10).show_value(true));
-                        ui.add_space(8.0);
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let value_width = 28.0;
+                            let slider_width =
+                                (ui.available_width() - value_width - 10.0).max(120.0);
+                            ui.spacing_mut().slider_width = slider_width;
+                            ui.add(
+                                egui::Slider::new(&mut draft.filter.strength, 1..=10)
+                                    .show_value(true),
+                            );
+                        });
                     });
                     ui.add_space(8.0);
                     ui.checkbox(
                         &mut draft.filter.show_original,
                         "Show filtered and original waves together",
                     );
-                    ui.add_space(5.0);
+                    ui.add_space(4.0);
                     ui.checkbox(&mut draft.filter.rescale, "Rescale filtered wave");
                 });
                 ui.add_space(10.0);
                 Self::show_dialog_group(ui, group_border, |ui| {
+                    ui.set_min_width(ui.available_width().max(200.0));
                     ui.label("Drawing");
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Shape");
-                        egui::ComboBox::from_id_salt("waveform_settings_shape")
-                            .selected_text(match draft.shape {
-                                WaveformShape::Rectified => "Rectified",
-                                WaveformShape::Signed => "Signed",
-                            })
-                            .width(120.0)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut draft.shape,
-                                    WaveformShape::Rectified,
-                                    "Rectified",
-                                );
-                                ui.selectable_value(&mut draft.shape, WaveformShape::Signed, "Signed");
-                            })
-                            .response
-                            .on_hover_text(
-                                "Rectified mirrors each row around the center. Signed draws the lowest sample to the highest.",
+                    const DRAWING_LABEL_WIDTH: f32 = 92.0;
+                    let combo_width =
+                        (ui.available_width() - DRAWING_LABEL_WIDTH - 12.0).max(160.0);
+                    let row_height = ui.spacing().interact_size.y;
+                    egui::Grid::new("waveform_settings_drawing")
+                        .num_columns(2)
+                        .min_col_width(DRAWING_LABEL_WIDTH)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.add_sized(
+                                [DRAWING_LABEL_WIDTH, row_height],
+                                egui::Label::new("Shape"),
                             );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("Brightness");
-                        egui::ComboBox::from_id_salt("waveform_settings_luminance")
-                            .selected_text(match draft.luminance {
-                                WaveformLuminance::Uniform => "Uniform",
-                                WaveformLuminance::Amplitude => "By amplitude",
-                            })
-                            .width(120.0)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut draft.luminance,
-                                    WaveformLuminance::Uniform,
-                                    "Uniform",
+                            egui::ComboBox::from_id_salt("waveform_settings_shape")
+                                .selected_text(match draft.shape {
+                                    WaveformShape::Rectified => "Rectified",
+                                    WaveformShape::Signed => "Signed",
+                                })
+                                .width(combo_width)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut draft.shape,
+                                        WaveformShape::Rectified,
+                                        "Rectified",
+                                    );
+                                    ui.selectable_value(
+                                        &mut draft.shape,
+                                        WaveformShape::Signed,
+                                        "Signed",
+                                    );
+                                })
+                                .response
+                                .on_hover_text(
+                                    "Rectified mirrors each row around the center. Signed draws the lowest sample to the highest.",
                                 );
-                                ui.selectable_value(
-                                    &mut draft.luminance,
-                                    WaveformLuminance::Amplitude,
-                                    "By amplitude",
+                            ui.end_row();
+                            ui.add_sized(
+                                [DRAWING_LABEL_WIDTH, row_height],
+                                egui::Label::new("Brightness"),
+                            );
+                            egui::ComboBox::from_id_salt("waveform_settings_luminance")
+                                .selected_text(match draft.luminance {
+                                    WaveformLuminance::Uniform => "Uniform",
+                                    WaveformLuminance::Amplitude => "By amplitude",
+                                })
+                                .width(combo_width)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut draft.luminance,
+                                        WaveformLuminance::Uniform,
+                                        "Uniform",
+                                    );
+                                    ui.selectable_value(
+                                        &mut draft.luminance,
+                                        WaveformLuminance::Amplitude,
+                                        "By amplitude",
+                                    );
+                                })
+                                .response
+                                .on_hover_text(
+                                    "Uniform fills every row fully. By amplitude dims quiet rows.",
                                 );
-                            })
-                            .response
-                            .on_hover_text(
-                                "Uniform fills every row fully. By amplitude dims quiet rows.",
+                            ui.end_row();
+                            ui.add_sized(
+                                [DRAWING_LABEL_WIDTH, row_height],
+                                egui::Label::new("Smoothing"),
                             );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("Smoothing");
-                        let smoothing = match draft.antialiasing.min(3) {
-                            0 => "Off",
-                            1 => "2×",
-                            2 => "3×",
-                            _ => "4×",
-                        };
-                        egui::ComboBox::from_id_salt("waveform_settings_smoothing")
-                            .selected_text(smoothing)
-                            .width(120.0)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut draft.antialiasing, 0, "Off");
-                                ui.selectable_value(&mut draft.antialiasing, 1, "2×");
-                                ui.selectable_value(&mut draft.antialiasing, 2, "3×");
-                                ui.selectable_value(&mut draft.antialiasing, 3, "4×");
-                            })
-                            .response
-                            .on_hover_text(
-                                "Off draws hard edges. 2×, 3×, and 4× average that many sub-rows into each pixel row.",
-                            );
-                    });
+                            let smoothing = match draft.antialiasing.min(3) {
+                                0 => "Off",
+                                1 => "2×",
+                                2 => "3×",
+                                _ => "4×",
+                            };
+                            egui::ComboBox::from_id_salt("waveform_settings_smoothing")
+                                .selected_text(smoothing)
+                                .width(combo_width)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut draft.antialiasing, 0, "Off");
+                                    ui.selectable_value(&mut draft.antialiasing, 1, "2×");
+                                    ui.selectable_value(&mut draft.antialiasing, 2, "3×");
+                                    ui.selectable_value(&mut draft.antialiasing, 3, "4×");
+                                })
+                                .response
+                                .on_hover_text(
+                                    "Off draws hard edges. 2×, 3×, and 4× average that many sub-rows into each pixel row.",
+                                );
+                            ui.end_row();
+                        });
                 });
                 ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new(
-                        "Looking to customize waveform colors? You can do that from Appearance preferences.",
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "Looking to customize waveform colors? You can do that from Appearance preferences.",
+                        )
+                        .small(),
                     )
-                    .small(),
+                    .wrap(),
                 );
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.add_space(40.0);
+                    let gap = ui.spacing().item_spacing.x;
+                    let button_w = ((ui.available_width() - gap * 2.0) / 3.0).max(72.0);
                     let ok = ui
                         .push_id("wave-filter-ok", |ui| {
-                            ui.add_sized([72.0, 23.0], egui::Button::new("OK"))
+                            ui.add_sized([button_w, 26.0], egui::Button::new("OK"))
                         })
                         .inner;
                     if focus_ok {
@@ -40123,13 +40210,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
                         apply = true;
                     }
                     if ui
-                        .add_sized([72.0, 23.0], egui::Button::new("Cancel"))
+                        .add_sized([button_w, 26.0], egui::Button::new("Cancel"))
                         .clicked()
                     {
                         cancel = true;
                     }
                     if ui
-                        .add_sized([72.0, 23.0], egui::Button::new("Defaults…"))
+                        .add_sized([button_w, 26.0], egui::Button::new("Defaults…"))
                         .clicked()
                     {
                         restore_defaults = true;
@@ -40139,6 +40226,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
         if restore_defaults {
             self.waveform_settings_dialog = Some(WaveformSettingsDraft::defaults());
             self.waveform_settings_focus_ok = true;
+            ctx.request_repaint();
         } else if apply {
             let settings = self
                 .waveform_settings_dialog
@@ -40155,6 +40243,11 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.status_message = "Waveform settings applied".to_owned();
         } else if cancel || !open {
             self.waveform_settings_dialog = None;
+            ctx.request_repaint();
+        } else if let Some(draft) = &self.waveform_settings_dialog {
+            if (draft.shape, draft.luminance, draft.antialiasing) != drawing_before {
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -52167,6 +52260,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             self.show_restore_backup = false;
         } else if self.waveform_settings_dialog.is_some() {
             self.waveform_settings_dialog = None;
+            ctx.request_repaint();
         } else if self.audio_editor.is_some() {
             self.audio_editor = None;
         } else if self.song_properties.is_some() {
@@ -54723,6 +54817,10 @@ impl eframe::App for EditorApp {
             self.draw_status(ctx);
         }
         self.draw_sync_dialogs(ctx);
+        // Paint the dialog first so Shape, Brightness, and Smoothing can update
+        // the waveform on the same frame. The window is Foreground, so it still
+        // sits above the chart.
+        self.draw_waveform_settings(ctx);
         let workspace = self.appearance().program.workspace_background.clone();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(self.theme().central_fill))
@@ -54743,7 +54841,6 @@ impl eframe::App for EditorApp {
         self.draw_song_list_generator(ctx);
         self.draw_chart_info(ctx);
         self.draw_song_properties(ctx);
-        self.draw_waveform_settings(ctx);
         self.draw_audio_editor(ctx);
         self.draw_options(ctx);
         self.reconcile_preview_pane();
@@ -64247,6 +64344,48 @@ mod tests {
             colors.waveform_foreground,
             super::AppearanceColors::monokai().waveform_foreground
         );
+    }
+
+    #[test]
+    fn waveform_drawing_preview_follows_the_open_dialog_and_reverts_on_close() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx));
+        app.editor_options.appearance.waveform_shape = super::WaveformShape::Rectified;
+        app.editor_options.appearance.waveform_luminance = super::WaveformLuminance::Uniform;
+        app.editor_options.appearance.waveform_antialiasing = 3;
+        app.open_waveform_settings_dialog();
+        {
+            let draft = app
+                .waveform_settings_dialog
+                .as_mut()
+                .expect("waveform settings");
+            draft.shape = super::WaveformShape::Signed;
+            draft.luminance = super::WaveformLuminance::Amplitude;
+            draft.antialiasing = 0;
+        }
+        assert_eq!(app.live_waveform_shape(), super::WaveformShape::Signed);
+        assert_eq!(
+            app.live_waveform_luminance(),
+            super::WaveformLuminance::Amplitude
+        );
+        assert_eq!(app.live_waveform_antialiasing(), 0);
+        assert_eq!(
+            app.editor_options.appearance.waveform_shape,
+            super::WaveformShape::Rectified
+        );
+        assert_eq!(
+            app.editor_options.appearance.waveform_luminance,
+            super::WaveformLuminance::Uniform
+        );
+        assert_eq!(app.editor_options.appearance.waveform_antialiasing, 3);
+
+        app.waveform_settings_dialog = None;
+        assert_eq!(app.live_waveform_shape(), super::WaveformShape::Rectified);
+        assert_eq!(
+            app.live_waveform_luminance(),
+            super::WaveformLuminance::Uniform
+        );
+        assert_eq!(app.live_waveform_antialiasing(), 3);
     }
 
     #[test]

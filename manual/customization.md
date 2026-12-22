@@ -48,7 +48,7 @@ Program is the menus, buttons, and the font. The layer pages are the chart drawi
 
 On a color row, Copy and Paste use color text. `255, 128, 0` and `#FF8000` both work. **Save JSON** and **Load JSON** store a theme in a file.
 
-Waveform Layer sets the waveform colors, the foreground width, and the channel gap. **Shape**, **Brightness**, and **Smoothing** are in **Waveform settings** (`I`). Shape is Rectified, which mirrors each row around the center, or Signed, which draws from the lowest sample to the highest. Brightness is Uniform, or By amplitude, which dims quiet rows. Smoothing is Off, 2×, 3×, or 4×. Higher averages more sub-rows into each pixel row. 4× is the default.
+Waveform Layer sets the waveform colors, the foreground width, and the channel gap. **Shape**, **Brightness**, and **Smoothing** are in **Waveform settings** (`I`). Those drawing choices show on the waveform as soon as you change them. Shape is Rectified, which mirrors each row around the center, or Signed, which draws from the lowest sample to the highest. Brightness is Uniform, or By amplitude, which dims quiet rows. Smoothing is Off, 2×, 3×, or 4×. Higher averages more sub-rows into each pixel row. 4× is the default.
 
 ## Noteskins
 
