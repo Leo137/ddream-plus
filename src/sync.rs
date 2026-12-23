@@ -2260,6 +2260,36 @@ impl SyncTrack {
         };
     }
 
+    /// True when every marker is still the sample-rounded form of `song`.
+    ///
+    /// Loading a simfile snaps each beat to an integer audio sample. Rebuilding
+    /// `#OFFSET` and `#BPMS` from those samples moves authored values, so a save
+    /// that did not edit sync must keep the song timing instead.
+    pub fn matches_song_timing(&self, song: &Song, duration_samples: i64) -> bool {
+        let rebuilt = Self::from_song(song, self.sample_rate, duration_samples);
+        self.markers.len() == rebuilt.markers.len()
+            && self
+                .markers
+                .iter()
+                .zip(rebuilt.markers.iter())
+                .all(|(live, built)| {
+                    live.sample == built.sample && live.position_48 == built.position_48
+                })
+    }
+
+    /// Copy this track onto `song` for a write. Authored offset and BPMs stay
+    /// when the markers still represent them.
+    pub fn apply_to_song_for_write(
+        &self,
+        song: &mut Song,
+        duration_samples: i64,
+        remove_duplicate_bpms: bool,
+    ) {
+        if !self.matches_song_timing(song, duration_samples) {
+            self.apply_to_song(song, remove_duplicate_bpms);
+        }
+    }
+
     pub fn undo(&mut self) -> bool {
         self.invalidate_timing();
         let Some(previous) = self.undo.pop() else {
@@ -3732,6 +3762,141 @@ mod tests {
         let mut song = Song::default();
         track.apply_to_song(&mut song, true);
         assert!((song.offset_seconds + track.gap_seconds()).abs() < 1e-9);
+    }
+
+    fn authored_148_song() -> Song {
+        let mut song = Song::default();
+        song.offset_seconds = -0.426300;
+        song.bpms = vec![BpmSegment {
+            row: 0,
+            bpm: 148.0,
+        }];
+        song
+    }
+
+    #[test]
+    fn rebuilding_sample_markers_nudges_authored_offset_and_bpm() {
+        let song = authored_148_song();
+        let sample_rate = 48_000;
+        let duration = sample_rate as i64 * 70;
+        let track = SyncTrack::from_song(&song, sample_rate, duration);
+        let mut rebuilt = song.clone();
+        track.apply_to_song(&mut rebuilt, true);
+        rebuilt.bpms = crate::model::smooth_bpm_oscillations(
+            &rebuilt.bpms,
+            crate::model::DEFAULT_BPM_OSCILLATION_THRESHOLD,
+        );
+        assert!(
+            (rebuilt.offset_seconds + 0.426292).abs() < 1e-6,
+            "sample-quantized offset {:?}",
+            rebuilt.offset_seconds
+        );
+        assert_eq!(rebuilt.bpms.len(), 1);
+        assert!(
+            (rebuilt.bpms[0].bpm - 148.0).abs() > 1e-6,
+            "sample-quantized bpm {:?}",
+            rebuilt.bpms[0].bpm
+        );
+    }
+
+    #[test]
+    fn save_keeps_authored_offset_and_bpm_when_markers_still_match() {
+        use crate::model::SmDocument;
+        use crate::sm::{parse, write};
+
+        let song = authored_148_song();
+        let sample_rate = 48_000;
+        let duration = sample_rate as i64 * 70;
+        let track = SyncTrack::from_song(&song, sample_rate, duration);
+        assert!(track.matches_song_timing(&song, duration));
+
+        let mut written = song.clone();
+        track.apply_to_song_for_write(&mut written, duration, true);
+        written.bpms = crate::model::smooth_bpm_oscillations(
+            &written.bpms,
+            crate::model::DEFAULT_BPM_OSCILLATION_THRESHOLD,
+        );
+        written.bpms = crate::model::collapse_duplicate_bpms(&written.bpms);
+        assert_eq!(written.offset_seconds, song.offset_seconds);
+        assert_eq!(written.bpms, song.bpms);
+
+        let mut document = SmDocument {
+            song: written,
+            ..Default::default()
+        };
+        document.tags.push(crate::model::RawTag {
+            name: "OFFSET".to_owned(),
+            value: String::new(),
+        });
+        document.tags.push(crate::model::RawTag {
+            name: "BPMS".to_owned(),
+            value: String::new(),
+        });
+        document.tags.push(crate::model::RawTag {
+            name: "NOTES".to_owned(),
+            value: String::new(),
+        });
+        document.song.charts.push(crate::model::Chart {
+            step_type: "dance-single".to_owned(),
+            difficulty: crate::model::Difficulty::Beginner,
+            meter: 1,
+            measure_rows: vec![4],
+            ..Default::default()
+        });
+        let output = write(&document);
+        let reparsed = parse(&output).unwrap();
+        assert_eq!(reparsed.song.offset_seconds, song.offset_seconds);
+        assert_eq!(reparsed.song.bpms, song.bpms);
+        assert!(
+            output.contains("#OFFSET:-0.4263;"),
+            "authored offset should survive the write: {output}"
+        );
+        assert!(
+            output.contains("#BPMS:0.0=148.0;"),
+            "authored BPM should survive the write: {output}"
+        );
+    }
+
+    #[test]
+    fn save_rebuilds_timing_after_markers_move() {
+        let song = authored_148_song();
+        let sample_rate = 48_000;
+        let duration = sample_rate as i64 * 8;
+        let mut track = SyncTrack::from_song(&song, sample_rate, duration);
+        track.shift_all_samples(24);
+        assert!(!track.matches_song_timing(&song, duration));
+
+        let mut written = song.clone();
+        track.apply_to_song_for_write(&mut written, duration, true);
+        assert_ne!(written.offset_seconds, song.offset_seconds);
+        assert!((written.offset_seconds + track.gap_seconds()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn unedited_variable_bpm_still_matches_song_timing() {
+        let mut song = Song::default();
+        song.offset_seconds = -0.125;
+        song.bpms = vec![
+            BpmSegment {
+                row: 0,
+                bpm: 120.0,
+            },
+            BpmSegment {
+                row: ROWS_PER_BEAT * 4,
+                bpm: 150.0,
+            },
+        ];
+        song.stops = vec![StopSegment {
+            row: ROWS_PER_BEAT * 2,
+            seconds: 0.5,
+            collapsed_rows: 0,
+        }];
+        let track = SyncTrack::from_song(&song, 44_100, 44_100 * 12);
+        assert!(track.matches_song_timing(&song, 44_100 * 12));
+        let mut written = song.clone();
+        track.apply_to_song_for_write(&mut written, 44_100 * 12, true);
+        assert_eq!(written.offset_seconds, song.offset_seconds);
+        assert_eq!(written.bpms, song.bpms);
     }
 
     #[test]

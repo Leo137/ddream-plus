@@ -8425,9 +8425,14 @@ impl EditorApp {
         }
         let remove_duplicate_bpms = self.editor_options.remove_duplicate_bpms;
         let threshold = self.editor_options.bpm_oscillation_threshold;
+        let duration = self.audio.frame_count();
         match (&mut self.document, &self.sync_track) {
             (Some(document), Some(sync_track)) => {
-                sync_track.apply_to_song(&mut document.song, remove_duplicate_bpms);
+                sync_track.apply_to_song_for_write(
+                    &mut document.song,
+                    duration,
+                    remove_duplicate_bpms,
+                );
                 document.song.bpms =
                     crate::model::smooth_bpm_oscillations(&document.song.bpms, threshold);
                 if remove_duplicate_bpms {
@@ -36957,10 +36962,13 @@ self.document.is_some(), egui::Button::new("Properties…"))
         let Some(document) = self.document.as_mut() else {
             return;
         };
-        track.apply_to_song(&mut document.song, false);
-        let segments = track.timing_segments();
-        if !segments.is_empty() {
-            document.song.bpms = segments;
+        let duration = self.audio.frame_count();
+        if !track.matches_song_timing(&document.song, duration) {
+            track.apply_to_song(&mut document.song, false);
+            let segments = track.timing_segments();
+            if !segments.is_empty() {
+                document.song.bpms = segments;
+            }
         }
         document.song.stops = track.stops().to_vec();
         *self.split_clock.borrow_mut() = None;
