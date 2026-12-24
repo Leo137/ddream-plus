@@ -18,7 +18,7 @@ The Editor page is how charting behaves. **Custom snaps** is the snap list. The 
 
 **Saving** is file safety. **Backup all saves** and **Auto-save every** are the backup and the timed save. **Remove duplicate BPMs on save** drops repeated tempos. **Tools → Remove redundant bpm changes** does that cleanup immediately, on the song and on the open difficulty when it has its own timing.
 
-**Timing** is tempo cleanup. **Smooth BPM oscillations within** merges tiny BPM wobble. **Recolorize BPM cap** is the fastest tempo Requantize may insert.
+**Timing** is tempo cleanup. **Smooth BPM oscillations within** merges tiny BPM wobble on save and on the BPM markers. **Recolorize BPM cap** is the fastest tempo Requantize may insert.
 
 **Playback** is song and movie timing. **Playlist end fade** is how long the music fades after the last note. **Movie clock trim** speeds background movies up or down.
 

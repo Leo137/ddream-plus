@@ -3873,6 +3873,36 @@ mod tests {
     }
 
     #[test]
+    fn constant_148_sample_jitter_smooths_to_one_marker_bpm() {
+        let song = authored_148_song();
+        let sample_rate = 48_000;
+        let duration = sample_rate as i64 * 70;
+        let track = SyncTrack::from_song(&song, sample_rate, duration);
+        let raw = track.timing_segments();
+        assert!(
+            raw.len() > 1,
+            "sample rounding should emit oscillating BPM labels: {raw:?}"
+        );
+        assert!(
+            raw.iter().any(|segment| (segment.bpm - 148.0).abs() > 0.001),
+            "raw labels should leave 148: {raw:?}"
+        );
+        let smoothed = crate::model::smooth_bpm_oscillations(
+            &raw,
+            crate::model::DEFAULT_BPM_OSCILLATION_THRESHOLD,
+        );
+        assert_eq!(smoothed.len(), 1, "{smoothed:?}");
+        assert_eq!(smoothed[0].row, 0);
+        assert!(
+            (smoothed[0].bpm - 148.0).abs() < 0.001,
+            "smoothed marker bpm {:?}",
+            smoothed[0].bpm
+        );
+        let unsmoothed = crate::model::smooth_bpm_oscillations(&raw, 0.0);
+        assert_eq!(unsmoothed.len(), raw.len());
+    }
+
+    #[test]
     fn unedited_variable_bpm_still_matches_song_timing() {
         let mut song = Song::default();
         song.offset_seconds = -0.125;

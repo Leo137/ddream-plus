@@ -12329,7 +12329,24 @@ impl EditorApp {
         !pattern.xmod.is_empty() || !pattern.bpms.is_empty()
     }
 
+    /// Tempo labels for BPM markers, after the oscillation smoother used on save.
+    fn displayed_bpm_segments(&self, track: &SyncTrack) -> Vec<BpmSegment> {
+        crate::model::smooth_bpm_oscillations(
+            &track.timing_segments(),
+            self.editor_options.bpm_oscillation_threshold,
+        )
+    }
+
     fn active_bpm_segments(&self) -> Vec<BpmSegment> {
+        let mut hold = None;
+        self.row_clock(self.timing_chart_index(), &mut hold)
+            .map(|track| self.displayed_bpm_segments(track))
+            .unwrap_or_default()
+    }
+
+    /// Every reconstructed tempo label, including sample-rounding jitter that
+    /// the marker layer hides after oscillation smoothing.
+    fn raw_active_bpm_segments(&self) -> Vec<BpmSegment> {
         let mut hold = None;
         self.row_clock(self.timing_chart_index(), &mut hold)
             .map(SyncTrack::timing_segments)
@@ -12545,7 +12562,7 @@ impl EditorApp {
         let text_size = colors.bpm_text_size;
         let pad = 2.0;
         let mut placed = Vec::new();
-        for (index, segment) in track.timing_segments().into_iter().enumerate() {
+        for (index, segment) in self.displayed_bpm_segments(&track).into_iter().enumerate() {
             let sample = track.sample_at_position(segment.row as f64);
             let y = Self::marker_screen_y(rect, sample, start, span, self.reverse_scroll);
             if y < rect.top() - 64.0 || y > rect.bottom() + 64.0 {
@@ -12975,7 +12992,7 @@ impl EditorApp {
             .map(|segment| segment.row)
             .max()
             .unwrap_or(0);
-        let existing = self.active_bpm_segments();
+        let existing = self.raw_active_bpm_segments();
         let first_row = existing.first().map(|segment| segment.row);
         let mut remove_rows: Vec<i64> = existing
             .iter()
@@ -12999,7 +13016,7 @@ impl EditorApp {
     }
 
     fn clear_bpm_changes_in_row_span(&mut self, min_row: i64, max_row: i64) {
-        let existing = self.active_bpm_segments();
+        let existing = self.raw_active_bpm_segments();
         let first_row = existing.first().map(|segment| segment.row);
         let mut rows: Vec<i64> = existing
             .iter()

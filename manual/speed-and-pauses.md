@@ -44,7 +44,7 @@ A label is a name on a beat, for you. It does not change how the chart plays.
 
 ## BPM markers
 
-**View → BPM markers** draws tempo changes on the left of the notefield, in their own color. The layer starts off. It shows the first BPM and every later row where the tempo readout changes. Sample rounding can print 169.997 on one beat and 170.008 on the next, and each of those rows gets a mark.
+**View → BPM markers** draws tempo changes on the left of the notefield, in their own color. The layer starts off. It shows the first BPM and every later row where the tempo changes after **Smooth BPM oscillations within**. Sample rounding can make one beat read 147.996 and the next 148.003; those wobbles stay hidden while they sit inside that option.
 
 The marks follow the chart on screen: the song clock, or that difficulty's own timing if it has one.
 
