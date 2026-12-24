@@ -8435,6 +8435,7 @@ impl EditorApp {
                 );
                 document.song.bpms =
                     crate::model::smooth_bpm_oscillations(&document.song.bpms, threshold);
+                sync_track.restore_authored_bpms_if_close(&mut document.song);
                 if remove_duplicate_bpms {
                     document.song.bpms = crate::model::collapse_duplicate_bpms(&document.song.bpms);
                 }
@@ -36980,13 +36981,7 @@ self.document.is_some(), egui::Button::new("Properties…"))
             return;
         };
         let duration = self.audio.frame_count();
-        if !track.matches_song_timing(&document.song, duration) {
-            track.apply_to_song(&mut document.song, false);
-            let segments = track.timing_segments();
-            if !segments.is_empty() {
-                document.song.bpms = segments;
-            }
-        }
+        track.apply_to_song_for_commit(&mut document.song, duration);
         document.song.stops = track.stops().to_vec();
         *self.split_clock.borrow_mut() = None;
     }

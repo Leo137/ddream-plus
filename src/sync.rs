@@ -4,8 +4,47 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use crate::model::{
-    collapse_duplicate_bpms, BpmSegment, DelaySegment, Song, StopSegment, ROWS_PER_BEAT,
+    collapse_duplicate_bpms, BpmSegment, DelaySegment, Song, StopSegment, WarpSegment, ROWS_PER_BEAT,
 };
+
+/// Marker labels closer than this already print as the same BPM.
+const AUTHORED_BPM_FIT: f64 = 0.000_5;
+
+/// Song timing the markers were built from, kept so a later sample rebuild
+/// does not rewrite values the beats still represent.
+#[derive(Clone, Debug, Default)]
+struct AuthoredTiming {
+    offset_seconds: f64,
+    bpms: Vec<BpmSegment>,
+    stops: Vec<StopSegment>,
+    delays: Vec<DelaySegment>,
+    warps: Vec<WarpSegment>,
+    first_marker: Option<(i64, i64)>,
+}
+
+impl AuthoredTiming {
+    fn from_song(song: &Song) -> Self {
+        Self {
+            offset_seconds: song.offset_seconds,
+            bpms: song.bpms.clone(),
+            stops: song.stops.clone(),
+            delays: song.delays.clone(),
+            warps: song.warps.clone(),
+            first_marker: None,
+        }
+    }
+
+    fn to_song(&self) -> Song {
+        Song {
+            offset_seconds: self.offset_seconds,
+            bpms: self.bpms.clone(),
+            stops: self.stops.clone(),
+            delays: self.delays.clone(),
+            warps: self.warps.clone(),
+            ..Song::default()
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Marker {
@@ -72,6 +111,7 @@ pub struct SyncTrack {
     applied_row_shifts: Vec<(i64, i64)>,
     timing: OnceLock<TimingCache>,
     history_clock: u64,
+    authored: AuthoredTiming,
 }
 
 impl SyncTrack {
@@ -88,6 +128,7 @@ impl SyncTrack {
             applied_row_shifts: Vec::new(),
             timing: OnceLock::new(),
             history_clock: 0,
+            authored: AuthoredTiming::default(),
         }
     }
 
@@ -295,6 +336,7 @@ impl SyncTrack {
     pub fn from_song(song: &Song, sample_rate: u32, duration_samples: i64) -> Self {
         let mut track = Self::new(sample_rate);
         if song.bpms.is_empty() || sample_rate == 0 {
+            track.remember_authored_timing(song);
             return track;
         }
         let first_time = -song.offset_seconds;
@@ -376,7 +418,17 @@ impl SyncTrack {
             }
         }
         track.sort_and_validate();
+        track.remember_authored_timing(song);
         track
+    }
+
+    /// Keep the song timing these markers were built from.
+    fn remember_authored_timing(&mut self, song: &Song) {
+        self.authored = AuthoredTiming::from_song(song);
+        self.authored.first_marker = self
+            .markers
+            .first()
+            .map(|marker| (marker.position_48, marker.sample));
     }
 
     /// Appends the beats `fresh` has past this track's last marker.
@@ -2277,6 +2329,50 @@ impl SyncTrack {
                 })
     }
 
+    /// True when every marker is still the sample-rounded form of the timing
+    /// this track was loaded from.
+    pub fn matches_authored_timing(&self, duration_samples: i64) -> bool {
+        !self.authored.bpms.is_empty()
+            && self.matches_song_timing(&self.authored.to_song(), duration_samples)
+    }
+
+    fn first_marker_matches_authored(&self) -> bool {
+        match (self.markers.first(), self.authored.first_marker) {
+            (Some(live), Some((position_48, sample))) => {
+                live.position_48 == position_48 && live.sample == sample
+            }
+            _ => false,
+        }
+    }
+
+    fn restore_authored_offset_if_unmoved(&self, song: &mut Song) {
+        if !self.authored.bpms.is_empty() && self.first_marker_matches_authored() {
+            song.offset_seconds = self.authored.offset_seconds;
+        }
+    }
+
+    fn restore_authored_timing(&self, song: &mut Song) {
+        song.offset_seconds = self.authored.offset_seconds;
+        song.bpms = self.authored.bpms.clone();
+    }
+
+    /// After save smoothing, put authored BPMs back when the rebuilt labels
+    /// still print as those same values.
+    pub fn restore_authored_bpms_if_close(&self, song: &mut Song) {
+        if self.authored.bpms.is_empty() || song.bpms.len() != self.authored.bpms.len() {
+            return;
+        }
+        let close = song.bpms.iter().zip(self.authored.bpms.iter()).all(
+            |(current, authored)| {
+                current.row == authored.row
+                    && (current.bpm - authored.bpm).abs() <= AUTHORED_BPM_FIT
+            },
+        );
+        if close {
+            song.bpms = self.authored.bpms.clone();
+        }
+    }
+
     /// Copy this track onto `song` for a write. Authored offset and BPMs stay
     /// when the markers still represent them.
     pub fn apply_to_song_for_write(
@@ -2285,9 +2381,35 @@ impl SyncTrack {
         duration_samples: i64,
         remove_duplicate_bpms: bool,
     ) {
-        if !self.matches_song_timing(song, duration_samples) {
-            self.apply_to_song(song, remove_duplicate_bpms);
+        if self.matches_song_timing(song, duration_samples) {
+            self.restore_authored_offset_if_unmoved(song);
+            return;
         }
+        if self.matches_authored_timing(duration_samples) {
+            self.restore_authored_timing(song);
+            return;
+        }
+        self.apply_to_song(song, remove_duplicate_bpms);
+        self.restore_authored_offset_if_unmoved(song);
+    }
+
+    /// Copy this track onto `song` after a sync edit. Sample reconstruction
+    /// stays unsmoothed; save still owns oscillation smoothing.
+    pub fn apply_to_song_for_commit(&self, song: &mut Song, duration_samples: i64) {
+        if self.matches_song_timing(song, duration_samples) {
+            self.restore_authored_offset_if_unmoved(song);
+            return;
+        }
+        if self.matches_authored_timing(duration_samples) {
+            self.restore_authored_timing(song);
+            return;
+        }
+        self.apply_to_song(song, false);
+        let segments = self.timing_segments();
+        if !segments.is_empty() {
+            song.bpms = segments;
+        }
+        self.restore_authored_offset_if_unmoved(song);
     }
 
     pub fn undo(&mut self) -> bool {
@@ -2601,6 +2723,7 @@ mod tests {
             applied_row_shifts: Vec::new(),
             timing: OnceLock::new(),
             history_clock: 0,
+            authored: AuthoredTiming::default(),
         }
     }
 
@@ -3297,6 +3420,7 @@ mod tests {
             applied_row_shifts: Vec::new(),
             timing: OnceLock::new(),
             history_clock: 0,
+            authored: AuthoredTiming::default(),
         };
         let mut song = Song {
             bpms: vec![
@@ -3870,6 +3994,135 @@ mod tests {
         track.apply_to_song_for_write(&mut written, duration, true);
         assert_ne!(written.offset_seconds, song.offset_seconds);
         assert!((written.offset_seconds + track.gap_seconds()).abs() < 1e-9);
+    }
+
+    fn commit_song_timing(track: &SyncTrack, song: &mut Song, duration: i64) {
+        track.apply_to_song_for_commit(song, duration);
+        song.stops = track.stops().to_vec();
+    }
+
+    fn save_song_timing(track: &SyncTrack, song: &Song, duration: i64) -> Song {
+        let mut written = song.clone();
+        track.apply_to_song_for_write(&mut written, duration, true);
+        written.bpms = crate::model::smooth_bpm_oscillations(
+            &written.bpms,
+            crate::model::DEFAULT_BPM_OSCILLATION_THRESHOLD,
+        );
+        track.restore_authored_bpms_if_close(&mut written);
+        written.bpms = crate::model::collapse_duplicate_bpms(&written.bpms);
+        written
+    }
+
+    fn write_sm_timing(song: Song) -> String {
+        use crate::model::SmDocument;
+        use crate::sm::write;
+
+        let mut document = SmDocument {
+            song,
+            ..Default::default()
+        };
+        document.tags.push(crate::model::RawTag {
+            name: "OFFSET".to_owned(),
+            value: String::new(),
+        });
+        document.tags.push(crate::model::RawTag {
+            name: "BPMS".to_owned(),
+            value: String::new(),
+        });
+        document.tags.push(crate::model::RawTag {
+            name: "NOTES".to_owned(),
+            value: String::new(),
+        });
+        document.song.charts.push(crate::model::Chart {
+            step_type: "dance-single".to_owned(),
+            difficulty: crate::model::Difficulty::Beginner,
+            meter: 1,
+            measure_rows: vec![4],
+            ..Default::default()
+        });
+        write(&document)
+    }
+
+    #[test]
+    fn undo_after_bpm_insert_keeps_authored_offset_and_bpm_on_save() {
+        let song = authored_148_song();
+        let sample_rate = 48_000;
+        let duration = sample_rate as i64 * 70;
+        let mut track = SyncTrack::from_song(&song, sample_rate, duration);
+        let mut committed = song.clone();
+        let change_row = ROWS_PER_BEAT * 8;
+
+        assert!(track.set_bpm_from_row(change_row, 160.0));
+        commit_song_timing(&track, &mut committed, duration);
+        assert!(track.undo());
+        commit_song_timing(&track, &mut committed, duration);
+        assert!(track.matches_authored_timing(duration));
+
+        let written = save_song_timing(&track, &committed, duration);
+        assert_eq!(written.offset_seconds, song.offset_seconds);
+        assert_eq!(written.bpms, song.bpms);
+        let output = write_sm_timing(written);
+        assert!(
+            output.contains("#OFFSET:-0.4263;"),
+            "undo should keep the authored offset: {output}"
+        );
+        assert!(
+            output.contains("#BPMS:0.0=148.0;"),
+            "undo should keep the authored BPM: {output}"
+        );
+    }
+
+    #[test]
+    fn insert_then_remove_bpm_keeps_authored_offset_and_bpm_on_save() {
+        let song = authored_148_song();
+        let sample_rate = 48_000;
+        let duration = sample_rate as i64 * 70;
+        let mut track = SyncTrack::from_song(&song, sample_rate, duration);
+        let mut committed = song.clone();
+        let change_row = ROWS_PER_BEAT * 8;
+
+        assert!(track.set_bpm_from_row(change_row, 160.0));
+        commit_song_timing(&track, &mut committed, duration);
+        assert!(track.remove_bpm_change_at_row(change_row));
+        commit_song_timing(&track, &mut committed, duration);
+
+        let written = save_song_timing(&track, &committed, duration);
+        assert_eq!(written.offset_seconds, song.offset_seconds);
+        assert_eq!(written.bpms, song.bpms);
+        let output = write_sm_timing(written);
+        assert!(
+            output.contains("#OFFSET:-0.4263;"),
+            "reverting the BPM change should keep the authored offset: {output}"
+        );
+        assert!(
+            output.contains("#BPMS:0.0=148.0;"),
+            "reverting the BPM change should keep the authored BPM: {output}"
+        );
+    }
+
+    #[test]
+    fn save_rebuilds_bpm_after_a_real_tempo_change() {
+        let song = authored_148_song();
+        let sample_rate = 48_000;
+        let duration = sample_rate as i64 * 70;
+        let mut track = SyncTrack::from_song(&song, sample_rate, duration);
+        let mut committed = song.clone();
+
+        let change_row = ROWS_PER_BEAT * 8;
+        assert!(track.set_bpm_from_row(change_row, 160.0));
+        commit_song_timing(&track, &mut committed, duration);
+        let written = save_song_timing(&track, &committed, duration);
+        assert!(
+            written.bpms.iter().any(|segment| segment.row == change_row
+                && (segment.bpm - 160.0).abs() < 0.05),
+            "a real tempo edit should stay near 160: {:?}",
+            written.bpms
+        );
+        assert_ne!(
+            written.bpms, song.bpms,
+            "authored 148 must not swallow a 160 edit: {:?}",
+            written.bpms
+        );
     }
 
     #[test]
